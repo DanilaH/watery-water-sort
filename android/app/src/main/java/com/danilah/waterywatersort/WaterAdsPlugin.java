@@ -22,6 +22,7 @@ import com.yandex.mobile.ads.banner.*;
 public class WaterAdsPlugin extends Plugin {
  private InterstitialAdLoader loader;private InterstitialAd ad,displayed;private PluginCall active;
  private boolean loading=false,destroyed=false,foreground=true,shown=false,wanted=false,sdkReady=false,geometryValid=false;
+ private boolean leftHost=false;
  private long retryAt=0,loadedAt=0,bannerFailedAt=0;private int generation=0,bannerGeneration=0,bannerWidth=0;
  private BannerAdView banner;private FrameLayout container;private Runnable visibility;
  private final Handler handler=new Handler(Looper.getMainLooper());
@@ -49,7 +50,7 @@ public class WaterAdsPlugin extends Plugin {
   if(!getContext().getSharedPreferences("water-ads",0).edit().putLong("attempt",now).commit()){result(call,"unavailable");return;}
   if(ad==null){preload();result(call,"unavailable");return;}
   if(!FullscreenAds.acquire(this)){result(call,"unavailable");return;}
-  active=call;final InterstitialAd current=ad;displayed=current;ad=null;final int g=++generation;shown=false;
+  leftHost=false;active=call;final InterstitialAd current=ad;displayed=current;ad=null;final int g=++generation;shown=false;
   current.setAdEventListener(new InterstitialAdEventListener(){
    @Override public void onAdShown(){if(g==generation){shown=true;WaterAnalyticsPlugin.ad("interstitial","shown");}}
    @Override public void onAdFailedToShow(@NonNull AdError error){if(g==generation){WaterAnalyticsPlugin.ad("interstitial","show_error");finish(current,"failed");}}
@@ -59,6 +60,13 @@ public class WaterAdsPlugin extends Plugin {
   });
   // From show() onward Android may pause our Activity; never resume gameplay behind the SDK.
   shown=true;try{current.show(getActivity());}catch(Exception e){finish(current,"failed");}
+ });}
+ // JS calls this only for a trusted second tap on a visible game control. Check the
+ // original Activity really left and regained focus before releasing this specific show.
+ @PluginMethod public void returnFromInterstitial(PluginCall call){getActivity().runOnUiThread(()->{
+  if(active!=null&&displayed!=null&&leftHost&&foreground&&getActivity().hasWindowFocus())
+   finish(displayed,"returned");
+  call.resolve();
  });}
  private void result(PluginCall c,String status){JSObject r=new JSObject();r.put("status",status);c.resolve(r);}
  private void finish(InterstitialAd current,String status){current.setAdEventListener(null);displayed=null;generation++;PluginCall c=active;active=null;FullscreenAds.release(this,getContext(),shown);shown=false;if(c!=null)result(c,status);preload();}
@@ -116,7 +124,7 @@ public class WaterAdsPlugin extends Plugin {
    reply.put("status","placed");call.resolve(reply);
   }catch(Exception e){if(wanted)bannerPlacement="exception: "+e.getClass().getSimpleName()+" "+e.getMessage();if(container!=null)container.setVisibility(View.INVISIBLE);call.resolve();}
  });}
- @Override protected void handleOnPause(){foreground=false;geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);}
+ @Override protected void handleOnPause(){if(active!=null)leftHost=true;foreground=false;geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);}
  @Override protected void handleOnResume(){foreground=true;preload();/* DOM must remeasure before a banner becomes visible. */}
  @Override protected void handleOnDestroy(){destroyed=true;generation++;loading=false;handler.removeCallbacksAndMessages(null);if(loader!=null)loader.cancelLoading();loader=null;if(ad!=null){ad.setAdEventListener(null);ad=null;}if(displayed!=null){displayed.setAdEventListener(null);displayed=null;}if(active!=null){PluginCall c=active;active=null;FullscreenAds.release(this,getContext(),shown);result(c,"closed");}destroyBanner();if(FullscreenAds.visibility==visibility)FullscreenAds.visibility=null;}
 }

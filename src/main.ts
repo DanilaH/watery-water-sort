@@ -360,15 +360,16 @@ async function continueAfterWin(){
  if(pendingNext){completePendingNext();return;}
  if(interstitialBusy||rewardBusy||recoveringRewards||locked||blockers.size||!won(attempt(state).board,goalFor(state)))return;
  const index=state.current,next=continuation(state),key=activeKey(state,index),now=Date.now();
+ track('next_tap');
  const tutorialDone=levels.slice(0,2).every(l=>state.completed.includes(l.id));
  let after=state.wallet!.adAfter??0,attemptAfter=state.wallet!.adAttemptAfter??0;
  if(after>now+60000||attemptAfter>now+60000){const n=structuredClone(state);n.wallet!.adAfter=after=Math.min(after,now+60000);n.wallet!.adAttemptAfter=attemptAfter=Math.min(attemptAfter,now+60000);n.revision++;if(!commit(n))return;}
- const showAd=ads.native&&stageNumber(index)>2&&tutorialDone&&now>=after&&now>=attemptAfter;
+ const showAd=ads.native&&stageNumber(index)>=5&&tutorialDone&&now>=after&&now>=attemptAfter;
  if(showAd){const n=structuredClone(state);n.wallet!.adAttemptAfter=now+60000;n.revision++;if(!commit(n))return;}
  const request={key,next,ready:!showAd};pendingNext=request;
  if(showAd){
   interstitialBusy=true;block('interstitial',true);track('interstitial_request');
-  try{const r=await ads.show();track('interstitial_result',{status:r.status},index);if(r.status==='shown'){const n=structuredClone(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}}
+  try{const r=await ads.show();track('interstitial_result',{status:r.status},index);if(r.status==='shown'||r.status==='returned'){const n=structuredClone(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}}
   catch{track('interstitial_result',{status:'failed'},index);}
   finally{if(pendingNext===request)request.ready=true;interstitialBusy=false;block('interstitial',false);}
  }
@@ -501,6 +502,11 @@ reduced.addEventListener('change',()=>{fieldTransition?.cancel();interrupt();pai
 document.addEventListener('click',event=>{
  const button=event.target instanceof Element?event.target.closest('button'):null;
  if(!button||button.disabled)return;
+ if(interstitialBusy&&event.isTrusted&&!document.hidden&&ads.returnFromInterstitial){
+  // A real tap reached the game's controls again. Reconcile the original Next before
+  // handling another action (e.g. opening settings); never replay the tap on the new level.
+  event.stopImmediatePropagation();event.preventDefault();void ads.returnFromInterstitial();return;
+ }
  const origin=opener=button.getBoundingClientRect();uiClicks.add(event);
  setTimeout(()=>{if(opener===origin)opener=undefined;},0);
 },{capture:true});
@@ -518,7 +524,7 @@ function syncField(){if(!game)return;const width=$('board').clientWidth,visible=
  scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
 }
 let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;interrupt();}paint();});observer.observe($('board'));
-function onNativeActivity(isActive:boolean){block('native',!isActive);if(isActive){message(guidance());ads.prepare();}}
+function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground');block('native',!isActive);if(isActive){message(guidance());ads.prepare();}}
 if(Capacitor.isNativePlatform()){
  void App.addListener('appStateChange',({isActive})=>onNativeActivity(isActive));
  void App.addListener('backButton',()=>{if(dialog.open)dismissPanel();else if(!atHome)settings();else void App.exitApp();});
@@ -592,6 +598,7 @@ function offerPack(kind:Boost,afterAd=false){
   {label:'Отмена',action:close}
  ]);
  dialog.classList.add('pack-dialog');
+ track('boost_offer',{reason:kind,balance:state.wallet!.coins,amount:price});
 
  const exchange=document.createElement('div');exchange.className='pack-exchange';
  const cost=document.createElement('div');cost.className='pack-token pack-cost';
@@ -607,7 +614,9 @@ function offerPack(kind:Boost,afterAd=false){
 }
 function coinShop(notice='',kind?:Boost){
  const body=modal('Монеты',notice,[{label:`Получить ${ECONOMY.adCoins} монет · реклама`,primary:true,action:()=>{void watchForCoins(kind);}}]);
- const current=state.wallet!.coins,summary=document.createElement('div');summary.className='coin-offer';
+ const current=state.wallet!.coins;
+ if(!notice)track('coins_offer',{reason:kind??'wallet',balance:current,amount:ECONOMY.adCoins});
+ const summary=document.createElement('div');summary.className='coin-offer';
  const row=(name:string,value:number,className:string)=>{const el=document.createElement('div');el.className=className;const label=document.createElement('small');label.textContent=name;const number=document.createElement('strong');number.textContent=String(value);el.append(label,number);return el;};
  const gain=row('За просмотр рекламы',ECONOMY.adCoins,'coin-offer-gain');gain.querySelector('strong')!.textContent=`+${ECONOMY.adCoins}`;
  const totals=document.createElement('div');totals.className='coin-offer-totals';
