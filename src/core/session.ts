@@ -1,7 +1,7 @@
 import {extraCount,extraFields,validExtras,scoreMoves,type Shuffle} from './assist';
 import {goalStart} from './goalStart';
 import {emptyWallet,validWallet,type Wallet} from './economy';
-import {extensions} from './extension';
+import {archivedExtensions,extensions} from './extension';
 import levelData from './levels.json' with {type:'json'};
 import previousData from './levels-v47.json' with {type:'json'};
 import legacyData from './levels-v1.json' with {type:'json'};
@@ -12,7 +12,7 @@ export type Level={id:string;version:number;colors:number;seed:number;initial:Bo
 export const levels:Level[]=[...levelData as Level[],...extensions];
 /** Historical boards remain replayable; newest content is used only for a genuinely new attempt. */
 export const knownLevelId=(id:string)=>revisions.has(id);
-const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...levels].map(l=>[`${l.id}@${l.version}`,l]));
+const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...archivedExtensions,...levels].map(l=>[`${l.id}@${l.version}`,l]));
 export const allLevels=[...byKey.values()];
 const revisions=new Map<string,Level[]>();
 for(const l of allLevels){const group=revisions.get(l.id)??[];group.push(l);revisions.set(l.id,group);}

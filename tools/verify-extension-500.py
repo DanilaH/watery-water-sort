@@ -14,15 +14,26 @@ if len(sys.argv)==1:
  for i,(row,a) in enumerate(zip(bank,audit)):
   assert (a['stage'],a['seed'],a['opt'])==(101+i,row['seed'],len(row['path'])//4)
   assert len(row['initial'])<=10 and all(row['initial'][g['index']] for g in row.get('goals',[row['goal']] if 'goal' in row else []))
+if len(sys.argv)==1:
+ revisions=json.loads(Path('src/core/levels-mastery.json').read_text())
+ audit=json.loads(Path('docs/audits/campaign-500/mastery.json').read_text())
+ stages=[a['stage'] for a in audit]
+ assert len(stages)==len(revisions)==75 and stages==sorted(set(stages))
+ assert [sum(1 for n in stages if lo<n<=lo+50) for lo in range(250,500,50)]==[5,10,15,20,25]
+ for l,a in zip(revisions,audit):
+  n=a['stage']
+  assert l['id']==bank[n-101]['id'] and l['version']==2 and n%10!=6
+  assert len(l['initial'])<=10
+ bank=bank+revisions
 proof=[];ratings={}
 for i,l in enumerate(bank):
- assert l['id']=='water-%03d'%(i+101) and l['version']==1
+ if i<400:assert l['id']=='water-%03d'%(i+101) and l['version']==1
  for extra,k in enumerate(['path','extraPath']):
   h=l[k];assert h and len(h)%4==0
   moves=[dict(zip(['from','to','amount','color'],map(lambda c:int(c,16),h[j:j+4])))for j in range(0,len(h),4)]
   proof.append(dict(level=i,extra=extra,optimal=len(moves),path=moves))
-  if not extra:ratings[l['id']+'@1']={'three':len(moves),'two':len(moves)+max(2,(len(moves)+4)//5)}
+  if not extra:ratings[l['id']+'@'+str(l['version'])]={'three':len(moves),'two':len(moves)+max(2,(len(moves)+4)//5)}
 with tempfile.TemporaryDirectory() as d:
  def dump(name,v):
   p=Path(d)/name;p.write_text(json.dumps(v));return str(p)
- subprocess.run([sys.executable,'tools/verify-optimal.py',dump('paths.json',proof),'--levels',str(path),'--ratings-file',dump('ratings.json',ratings)],check=True)
+ subprocess.run([sys.executable,'tools/verify-optimal.py',dump('paths.json',proof),'--levels',dump('bank.json',bank),'--ratings-file',dump('ratings.json',ratings)],check=True)

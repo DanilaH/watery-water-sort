@@ -8,8 +8,9 @@ import {fieldHeight,layout,goalLayout} from '../src/game/geometry';
 import {goalList,sealedTube,won} from '../src/core/rules';
 import routes from '../src/core/optimalRoutes.json';
 import {SaveStore} from '../src/platform/storage';
-test('three numbered tubes are idempotent, cumulative on backup recovery, and survive history/restart/old saves',()=>{
- for(const l of allLevels.filter(l=>l.colors>2)){
+const groups=[['originals',allLevels.filter(l=>Number(l.id.slice(6))<=100)],['extension',allLevels.filter(l=>Number(l.id.slice(6))>100&&l.version===1)],['late revisions',allLevels.filter(l=>Number(l.id.slice(6))>100&&l.version>1)]] as const;
+for(const [name,group] of groups)test('three numbered tubes are idempotent and survive history/restart/recovery: '+name,()=>{
+ expect(group.length).toBeGreaterThan(0);for(const l of group.filter(l=>l.colors>2)){
   const index=levels.findIndex(v=>v.id===l.id),key=`${l.id}@${l.version}`;let s:Save={...fresh(),current:index};s.attempts[key]={board:structuredClone(l.initial),history:[],extra:false};s=seededRestart(s);
   const prefix=structuredClone(attempt(s).history);for(let n=1;n<=3;n++){s=grantExtra(s,key,n);expect(grantExtra(s,key,n)).toEqual(s);expect(extraCount(attempt(s))).toBe(n);expect(attempt(s).board).toHaveLength(l.initial.length+n);expect(validSave(s)).toBe(true);}
   expect(attempt(s).history).toEqual(prefix);expect(extraCount(attempt(restarted(s)))).toBe(3);
