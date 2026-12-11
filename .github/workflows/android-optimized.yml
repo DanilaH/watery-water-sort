@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # Validate the optimized APK through platform views without retaining test-only app methods.
-    paths: ['src/**', 'public/**', 'android/**', 'index.html', 'package*.json', 'vite.config.*', 'capacitor.config.*', 'tools/release-device-smoke.py', '.github/workflows/android-optimized.yml']
+    paths: ['src/**', 'public/**', 'android/**', 'index.html', 'package*.json', 'vite.config.*', 'capacitor.config.*', 'tools/release-device-smoke.py', 'tools/*profile*', '.github/workflows/android-optimized.yml']
 permissions:
   contents: read
 
@@ -78,9 +78,10 @@ jobs:
             adb install -r android/app/build/outputs/apk/release/app-release.apk
             adb install -r android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
             adb shell am instrument -w com.danilah.waterywatersort.test/com.danilah.waterywatersort.ReleaseSmokeInstrumentation | tee release-smoke.txt
-            adb pull /sdcard/Android/data/com.danilah.waterywatersort/files/release-smoke ./release-smoke || true
+            adb pull /sdcard/Android/data/com.danilah.waterywatersort/files/release-smoke ./release-smoke
             adb logcat -d -s AndroidRuntime:E > release-crashes.txt || true
             grep -F 'OK (release smoke)' release-smoke.txt
+            python3 tools/verify-save-profile.py release-smoke/save-profile.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

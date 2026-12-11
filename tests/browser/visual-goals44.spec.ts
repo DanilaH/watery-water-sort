@@ -21,7 +21,7 @@ for(const [width,height]of [[320,480],[390,844],[568,320]])for(const index of [1
 });
 test('select and replay start filled; Undo cannot remove setup; hint and star scale agree',async({page})=>{
  await open(page,16);await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');const m=await page.evaluate(()=>(window as any).visual44.hintMove),before=await saved(page);expect(m).toEqual(moveFor(attempt(before).board,m.from,m.to,goalFor(before)));
- await tap(page,m.to);await expect(page.locator('#moves')).toHaveText('Ходов: 1');await expect(page.locator('#hint')).toBeEnabled();await page.locator('#undo').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page))).toEqual(attempt(before));await expect(page.locator('#undo')).toBeDisabled();
+ await tap(page,m.to);await expect(page.locator('#moves')).toHaveText('Ходов: 1');await expect(page.locator('#hint')).toBeEnabled();await page.locator('#undo').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page))).toEqual({...attempt(before),madeMove:true});await expect(page.locator('#undo')).toBeDisabled();
  await home48(page);await page.locator('#home-levels').click();await expect(page.locator('.level-mechanic')).toHaveCount(0);await expect(page.locator('.levels')).not.toContainText(/ходов|Мини|Цель/);await page.locator('[data-level="water-013"]').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page)).board[0].length).toBeGreaterThan(0);
 });
 test('selection feedback is visual after tutorial; completed result avoids duplicate counters',async({page})=>{

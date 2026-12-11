@@ -10,10 +10,15 @@ import {isTheme,type ThemeId} from './themes';
 export type Level={id:string;version:number;colors:number;seed:number;initial:Board;witness:Move[];goal?:Goal;goals?:Goal[];mini?:number;ice?:number;hidden?:{index:number;layers:number[]}[]};
 export const levels=levelData as Level[];
 /** Historical boards remain replayable; newest content is used only for a genuinely new attempt. */
-export const allLevels=[...new Map([...(legacyData as Level[]),...(previousData as Level[]),...levels].map(l=>[`${l.id}@${l.version}`,l])).values()];
-export const levelByKey=(key:string)=>allLevels.find(l=>`${l.id}@${l.version}`===key);
+const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...levels].map(l=>[`${l.id}@${l.version}`,l]));
+export const allLevels=[...byKey.values()];
+const revisions=new Map<string,Level[]>();
+for(const l of allLevels){const group=revisions.get(l.id)??[];group.push(l);revisions.set(l.id,group);}
+for(const group of revisions.values())group.sort((a,b)=>b.version-a.version);
+export const versionsOf=(id:string):readonly Level[]=>revisions.get(id)??[];
+export const levelByKey=(key:string)=>byKey.get(key);
 export function levelFor(s:Pick<Save,'current'|'attempts'>,index=s.current):Level{
- const latest=levels[index];return allLevels.filter(l=>l.id===latest.id&&s.attempts[`${l.id}@${l.version}`]).sort((a,b)=>b.version-a.version)[0]??latest;
+ const latest=levels[index];return versionsOf(latest.id).find(l=>s.attempts[`${l.id}@${l.version}`])??latest;
 }
 export const activeKey=(s:Pick<Save,'current'|'attempts'>,index=s.current)=>{const l=levelFor(s,index);return `${l.id}@${l.version}`;};
 export const levelGoals=(l:Level,thawed=false):Goals|undefined=>l.mini===undefined&&l.ice===undefined?l.goals??l.goal:{goals:goalList(l.goals??l.goal),...(l.mini!==undefined?{mini:l.mini}:{}),...(l.ice!==undefined?{ice:l.ice,thawed}:{})};

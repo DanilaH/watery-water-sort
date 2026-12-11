@@ -1,5 +1,6 @@
 import {Capacitor,registerPlugin} from '@capacitor/core';
-export type Receipt={token:string;level:string};
+import type {Receipt} from '../core/receipt';
+export type {Receipt} from '../core/receipt';
 export type AdResult={status:'journal_pending'|'rewarded'|'closed'|'unavailable'|'failed';receipt?:Receipt;wasShown?:boolean};
 const bridge=registerPlugin<{request(o:{level:string}):Promise<AdResult>;pending():Promise<{receipts:Receipt[]}>;ack(o:{token:string}):Promise<void>;returnFromReward():Promise<void>;cancel():Promise<void>}>('WaterRewarded');
 export class Rewarded{

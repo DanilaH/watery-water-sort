@@ -53,3 +53,13 @@ jobs:
           path: device-smoke/
           if-no-files-found: warn
           retention-days: 14
+      # Promote the exact bytes installed above. This job has no signing secrets.
+      - name: Recheck signed APK after the installed smoke
+        working-directory: optimized
+        run: sha256sum --check candidate-apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perelevy-rustore-apk
+          path: optimized/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

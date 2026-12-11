@@ -79,3 +79,8 @@ for(const viewport of [{width:320,height:568},{width:390,height:844}])test('shar
   await page.locator(open).click();const box=await page.locator(area).boundingBox();expect(box!.y+box!.height).toBeLessThanOrEqual(initial!.y+1);expect(await slot.boundingBox()).toEqual(initial);expect(await page.evaluate(()=>(window as any).wants61)).toBe(true);
  }
 });
+
+test('unrecognized native entitlement stays pending without starving a later valid coin receipt',async({page})=>{
+ await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return [{token:'future',level:'tube:water-999@1:1'},{token:'coins',level:'coins:ordinary'}]}async ack(t){(window.ackAudit??=[]).push(t)}}`}));
+ await open(page,fresh());await expect(page.locator('#coins')).toHaveText('80');expect(await page.evaluate(()=>(window as any).ackAudit)).toEqual(['coins']);
+});

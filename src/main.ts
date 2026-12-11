@@ -1,10 +1,11 @@
+import {reconcileReceipt} from './core/receipt';
 import {playerDidMove} from './core/session';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
 import {revealStartup} from './platform/startup';
 import {playerMoves} from './core/goalStart';
 import {Ads} from './platform/ads';
-import {ECONOMY,settleEconomy,ownHint,adviceKey,creditCoins,purchaseBoost,spendBoost,boostStock,parseTubeTarget,type Boost} from './core/economy';
+import {ECONOMY,settleEconomy,ownHint,adviceKey,purchaseBoost,spendBoost,boostStock,type Boost} from './core/economy';
 import {CoinReward} from './game/CoinReward';
 import {Analytics,type EventName,type EventData} from './platform/analytics';
 import {HintRoute} from './core/hintRoute';
@@ -418,14 +419,13 @@ function acknowledge(token:string){
  void rewarded.ack(token).catch(()=>{}).finally(()=>ackInFlight.delete(token));
 }
 function applyReceipt(receipt:Receipt){
- if(locked)return false;
- if(receipt.level.startsWith('coins:')){const next=creditCoins(state,receipt.token,receipt.level);if(!next)return false;const fresh=next!==state;if(fresh&&!commit(next))return false;if(fresh)track('reward_granted',{reason:'coins',amount:ECONOMY.adCoins,balance:state.wallet!.coins});acknowledge(receipt.token);return true;}
- const target=parseTubeTarget(receipt.level);if(!target){acknowledge(receipt.token);return true;}
- const l=levelByKey(target.key),i=l?levels.findIndex(v=>v.id===l.id):-1;if(!l||i<0||l.colors<=2){acknowledge(receipt.token);return true;}
- const already=extraCount(state.attempts[target.key]??{extra:false})>=target.number;
- if(!already&&!commit(grantExtra(state,target.key,target.number)))return false;
- if(!already)track('reward_granted',{level:target.key},i);
- acknowledge(receipt.token);return true;
+ if(locked)return 'retry';
+ const effect=reconcileReceipt(state,receipt);
+ if(!effect)return 'unsupported';
+ if(effect.state!==state&&!commit(effect.state))return 'retry';
+ if(effect.granted==='coins')track('reward_granted',{reason:'coins',amount:ECONOMY.adCoins,balance:state.wallet!.coins});
+ else if(effect.granted){const l=levelByKey(effect.granted)!;track('reward_granted',{level:effect.granted},levels.findIndex(v=>v.id===l.id));}
+ acknowledge(receipt.token);return 'saved';
 }
 function askExtra(){
  if(locked||scene.busy||scene.arranging||mixActive||rewardBusy||!offerExtra(state)||won(attempt(state).board,goalFor(state)))return;
@@ -446,7 +446,7 @@ $('star-target').onclick=()=>{
 async function recoverRewards(){
  if(locked||rewardBusy||recoveringRewards)return;
  recoveringRewards=true;
- try{const receipts=await rewarded.pending();const before=state;for(const r of receipts){if(!applyReceipt(r)){pendingReceipt=r;break;}}if(state!==before)paint();}
+ try{const receipts=await rewarded.pending();const before=state;for(const r of receipts){if(applyReceipt(r)==='retry'){if(r.level.startsWith('coins:'))pendingReceipt=r;break;}}if(state!==before)paint();}
  catch{/* The journal remains authoritative; the next foreground retries. */}
  finally{recoveringRewards=false;}
 
@@ -661,10 +661,10 @@ async function watchForCoins(kind?:Boost){
  let credited=false;
  let notice='Реклама пока недоступна. Попробуй позже.',cooldown=false;
  try{
-  if(pendingReceipt){if(!await applyReceipt(pendingReceipt)){notice='Награда ожидает сохранения. Повторный просмотр не нужен.';return;}pendingReceipt=undefined;credited=true;notice='Предыдущая награда сохранена. Повторный просмотр не нужен.';return;}
+  if(pendingReceipt){if(applyReceipt(pendingReceipt)!=='saved'){notice='Награда ожидает сохранения. Повторный просмотр не нужен.';return;}pendingReceipt=undefined;credited=true;notice='Предыдущая награда сохранена. Повторный просмотр не нужен.';return;}
   if(!state.wallet!.adOrder){const n=structuredClone(state);n.wallet!.adOrder=`coins:${crypto.randomUUID()}`;n.revision++;if(!commit(n)){notice='Не удалось сохранить предложение. Реклама не запущена.';return;}}
   const order=state.wallet!.adOrder!;track('reward_request',{reason:'coins'});const r=await rewarded.request(order);cooldown=r.wasShown===true||r.status==='rewarded';track('reward_result',{reason:'coins',status:r.status});
-  if(r.status==='rewarded'&&r.receipt?.level===order){pendingReceipt=r.receipt;if(await applyReceipt(pendingReceipt)){pendingReceipt=undefined;credited=true;notice=`+${ECONOMY.adCoins} монет начислено.`;}else notice='Награда получена и ожидает сохранения. Повторный просмотр не нужен.';}
+  if(r.status==='rewarded'&&r.receipt?.level===order){pendingReceipt=r.receipt;if(applyReceipt(pendingReceipt)==='saved'){pendingReceipt=undefined;credited=true;notice=`+${ECONOMY.adCoins} монет начислено.`;}else notice='Награда получена и ожидает сохранения. Повторный просмотр не нужен.';}
   else if(r.status==='journal_pending')notice='Награда ожидает сохранения. Повторный просмотр не нужен.';
   else if(r.status==='closed')notice='Просмотр не завершён. Монеты не начислены.';
  }catch{/* Persisted offers and native receipts remain available for retry/recovery. */}
