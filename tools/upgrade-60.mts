@@ -56,7 +56,7 @@ if(mode==='web'){
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
- const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);const device=devices[0];
+ let device:Awaited<ReturnType<typeof _android.devices>>[number]|undefined;
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
   // Wait for the actual native tree first: attaching DevTools during old WebView startup
   // can leave the selected page blank, which says nothing about an APK replacement.
@@ -67,7 +67,8 @@ if(mode==='web'){
   }
   assert(ready,'Android never exposed the game home button before debugger attachment');
   console.log('Native game home visible');const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
-  const match=()=>device.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
+  if(!device){const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);device=devices[0];}
+  const current=device;const match=()=>current.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
   await expect.poll(()=>!!match(),{timeout:45000,message:'Find WebView in the current app process'}).toBe(true);
   const first=await match()!.page(),ctx=first.context();
   // The ad SDK creates its own pages in this process. Playwright returns pages()[0],
@@ -93,5 +94,5 @@ if(mode==='web'){
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}
   try{diagnostics.current=await page?.evaluate(()=>({origin:location.origin,ready:document.readyState,title:document.title,boot:document.body?.hasAttribute('data-booting'),home:!!document.querySelector('#home-settings')}));}catch{}
   await writeFile('upgrade-diagnostics.json',JSON.stringify(diagnostics,null,2));throw e;
- }finally{await device.close();}
+ }finally{await device?.close();}
 }

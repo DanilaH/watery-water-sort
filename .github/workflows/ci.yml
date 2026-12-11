@@ -22,6 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: python3 tools/test-native-ads.py --baseline && python3 tools/test-native-ads.py
       - run: npx cap sync android
       - run: chmod +x android/gradlew && cd android && ./gradlew testDebugUnitTest assembleDebug processReleaseMainManifest --no-daemon
@@ -143,17 +144,17 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: default
           arch: x86_64
           # Exact emulator used for the successful installed 0.60 release smoke (run 41988374668).
           emulator-build: 16740729
-          ram-size: 2048M
+          ram-size: 3072M
           cores: 2
-          profile: pixel_6
+          profile: pixel_2
           disable-animations: true
-          # This gate tests package/storage continuity. Hardware/WebGL feel is covered separately.
-          emulator-options: -no-window -gpu off -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # AOSP upgrade fixture. The separately signed device smoke remains on API 35.
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()
