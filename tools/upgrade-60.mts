@@ -11,7 +11,7 @@ import levels from '../src/core/levels.json' with {type:'json'};
 import type {Save} from '../src/core/session';
 const [mode,oldPath,newPath,evidence]=process.argv.slice(2);
 assert(['web','android'].includes(mode)&&oldPath&&newPath&&evidence,'upgrade-60.mts web|android baseline candidate report.json');
-let page:Page;
+let page!:Page; // Assigned by the web/new-page or native target-selection step before play.
 const saved=():Promise<Save>=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
 const key=(n:number)=>levels[n].id+'@'+levels[n].version;
 async function play(){page.setDefaultTimeout(15000);await page.locator('#home-play').click();await expect(page.locator('#home')).toBeHidden();}
