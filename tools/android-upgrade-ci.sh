@@ -2,7 +2,7 @@
 # Dedicated preview emulator; retain host observations even if the guest disconnects.
 set -euo pipefail
 mkdir -p upgrade-debug
-adb logcat -v threadtime -b crash -b system -s AndroidRuntime:E ActivityManager:W > upgrade-debug/android.log 2>&1 &
+adb logcat -v threadtime -b crash -b system -b main -s AndroidRuntime:E ActivityManager:W chromium:E Capacitor/Console:E > upgrade-debug/android.log 2>&1 &
 logpid=$!
 on_exit() {
   local result=$?

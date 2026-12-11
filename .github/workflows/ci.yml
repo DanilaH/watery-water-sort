@@ -152,7 +152,8 @@ jobs:
           cores: 2
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # This gate tests package/storage continuity. Hardware/WebGL feel is covered separately.
+          emulator-options: -no-window -gpu off -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -58,7 +58,15 @@ if(mode==='web'){
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
  const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);const device=devices[0];
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
-  const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
+  // Wait for the actual native tree first: attaching DevTools during old WebView startup
+  // can leave the selected page blank, which says nothing about an APK replacement.
+  let ready=false;
+  for(let i=0;i<8&&!ready;i++){
+   try{adb('shell','uiautomator','dump','/sdcard/water-upgrade.xml');ready=/Играть|Продолжить/.test(adb('shell','cat','/sdcard/water-upgrade.xml'));}catch{}
+   if(!ready)await new Promise(r=>setTimeout(r,500));
+  }
+  assert(ready,'Android never exposed the game home button before debugger attachment');
+  console.log('Native game home visible');const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
   const match=()=>device.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
   await expect.poll(()=>!!match(),{timeout:45000,message:'Find WebView in the current app process'}).toBe(true);
   const first=await match()!.page(),ctx=first.context();
