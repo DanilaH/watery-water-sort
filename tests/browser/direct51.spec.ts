@@ -22,7 +22,8 @@ for(const size of [{width:390,height:844,legacy:false},{width:320,height:480,leg
 });
 test('a HUD layout read between animation frames cannot strand the rendered glass',async({page})=>{
  await page.clock.install();await page.setViewportSize({width:390,height:844});await open(page);
- await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+100));await page.locator('#extra-tube').click({force:true});
+ await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1500));await page.locator('#extra-tube').click({force:true});
+ await page.clock.fastForward(300); // Entry lift ends before the 480 ms grid reflow.
  const {r,pending,intermediate}=await page.evaluate(()=>{
   const s=(window as any).direct51;
   // Emulate a skipped render interval in one task: no browser RAF can sneak in between these observations.
