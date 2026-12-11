@@ -22,10 +22,11 @@ import com.yandex.mobile.ads.banner.*;
 public class WaterAdsPlugin extends Plugin {
  private InterstitialAdLoader loader;private InterstitialAd ad,displayed;private PluginCall active;
  private boolean loading=false,destroyed=false,foreground=true,shown=false,wanted=false,sdkReady=false,geometryValid=false;
+ private boolean leftHost=false,returnTapEligible=false;
  private long retryAt=0,loadedAt=0,bannerFailedAt=0;private int generation=0,bannerGeneration=0,bannerWidth=0;
- private BannerAdView banner;private FrameLayout container;private Runnable visibility;
+ private BannerAdView banner;private FrameLayout container;private Runnable visibility,windowChanged;private boolean unsafeReported;
  private final Handler handler=new Handler(Looper.getMainLooper());
- @Override public void load(){visibility=()->{if(container!=null)container.setVisibility(wanted&&geometryValid&&foreground&&!FullscreenAds.busy()?View.VISIBLE:View.INVISIBLE);};FullscreenAds.visibility=visibility;try{YandexAds.initialize(getContext(),()->getActivity().runOnUiThread(()->{if(destroyed)return;sdkReady=true;notifyListeners("ready",new JSObject());preload();}));}catch(Exception ignored){}}
+ @Override public void load(){visibility=()->{if(container!=null)container.setVisibility(wanted&&geometryValid&&foreground&&getActivity().hasWindowFocus()&&!FullscreenAds.busy()?View.VISIBLE:View.INVISIBLE);};FullscreenAds.visibility=visibility;windowChanged=()->{geometryValid=false;visibility.run();if(!destroyed&&getActivity().hasWindowFocus())notifyListeners("ready",new JSObject());};FullscreenAds.windowChanged=windowChanged;try{YandexAds.initialize(getContext(),()->getActivity().runOnUiThread(()->{if(destroyed)return;sdkReady=true;notifyListeners("ready",new JSObject());preload();}));}catch(Exception ignored){}}
  private void preload(){
   // Resume/prepare may arrive before the displayed ad dismisses. A load must
   // never invalidate the generation of its still-pending show callback.
@@ -49,7 +50,7 @@ public class WaterAdsPlugin extends Plugin {
   if(!getContext().getSharedPreferences("water-ads",0).edit().putLong("attempt",now).commit()){result(call,"unavailable");return;}
   if(ad==null){preload();result(call,"unavailable");return;}
   if(!FullscreenAds.acquire(this)){result(call,"unavailable");return;}
-  active=call;final InterstitialAd current=ad;displayed=current;ad=null;final int g=++generation;shown=false;
+  leftHost=false;returnTapEligible=false;active=call;final InterstitialAd current=ad;displayed=current;ad=null;final int g=++generation;shown=false;
   current.setAdEventListener(new InterstitialAdEventListener(){
    @Override public void onAdShown(){if(g==generation){shown=true;WaterAnalyticsPlugin.ad("interstitial","shown");}}
    @Override public void onAdFailedToShow(@NonNull AdError error){if(g==generation){WaterAnalyticsPlugin.ad("interstitial","show_error");finish(current,"failed");}}
@@ -58,7 +59,17 @@ public class WaterAdsPlugin extends Plugin {
    @Override public void onAdImpression(@Nullable ImpressionData data){if(g==generation)WaterAnalyticsPlugin.ad("interstitial","impression");}
   });
   // From show() onward Android may pause our Activity; never resume gameplay behind the SDK.
-  shown=true;try{current.show(getActivity());}catch(Exception e){finish(current,"failed");}
+  // A timeout alone cannot close an SDK overlay. It only enables recovery by
+  // a later physical tap that actually reaches the focused game WebView.
+  handler.postDelayed(()->{if(g==generation&&active!=null)returnTapEligible=true;},1800);
+  try{current.show(getActivity());}catch(Exception e){finish(current,"failed");}
+ });}
+ // JS calls this only for a trusted second tap on a visible game control. Check the
+ // original Activity really left and regained focus before releasing this specific show.
+ @PluginMethod public void returnFromInterstitial(PluginCall call){getActivity().runOnUiThread(()->{
+  if(active!=null&&displayed!=null&&(leftHost||returnTapEligible)&&foreground&&getActivity().hasWindowFocus())
+   finish(displayed,shown||leftHost?"returned":"failed");
+  call.resolve();
  });}
  private void result(PluginCall c,String status){JSObject r=new JSObject();r.put("status",status);c.resolve(r);}
  private void finish(InterstitialAd current,String status){current.setAdEventListener(null);displayed=null;generation++;PluginCall c=active;active=null;FullscreenAds.release(this,getContext(),shown);shown=false;if(c!=null)result(c,status);preload();}
@@ -72,6 +83,7 @@ public class WaterAdsPlugin extends Plugin {
  });}
  @PluginMethod public void banner(PluginCall call){getActivity().runOnUiThread(()->{
   wanted=call.getBoolean("visible",false);if(wanted)bannerPlacement="received";if(destroyed||!foreground||FullscreenAds.busy()){geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);call.resolve();return;}
+  if(!getActivity().hasWindowFocus()){geometryValid=false;visibility.run();call.resolve();return;}
   if(!wanted&&container!=null){geometryValid=false;container.setVisibility(View.INVISIBLE);}
   if(!sdkReady){if(wanted)bannerPlacement="waiting for SDK";call.resolve();return;}
   try{
@@ -93,12 +105,12 @@ public class WaterAdsPlugin extends Plugin {
    }
    if(wanted)bannerGeometry=String.format(java.util.Locale.ROOT,"CSS %.1f,%.1f %.1fx%.1f / %.1fx%.1f; WebView %dx%d; root %dx%d; safe %d,%d,%d,%d",x,y,w,h,vw,vh,web.getWidth(),web.getHeight(),root.getWidth(),root.getHeight(),safeL,safeT,safeR,safeB);
    BannerGeometry.Mapped mapped=BannerGeometry.map(x,y,w,h,vw,vh,wp[0]-rp[0],wp[1]-rp[1],web.getWidth(),web.getHeight(),root.getWidth(),root.getHeight(),safeL,safeT,safeR,safeB);
-   if(mapped==null){if(wanted)bannerPlacement="outside safe bounds";geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);reply.put("status","unsafe");call.resolve(reply);return;}
-   final int width=mapped.width;float density=getContext().getResources().getDisplayMetrics().density;int dp=(int)Math.floor(width/density);if(dp<1){call.resolve();return;}
+   if(mapped==null){if(wanted&&!unsafeReported){unsafeReported=true;WaterAnalyticsPlugin.ad("banner","unsafe_geometry");}if(wanted)bannerPlacement="outside safe bounds";geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);reply.put("status","unsafe");call.resolve(reply);return;}
+   unsafeReported=false;final int width=mapped.width;float density=getContext().getResources().getDisplayMetrics().density;int dp=(int)Math.floor(width/density);if(dp<1){call.resolve();return;}
    BannerAdSize size=BannerAdSize.sticky(getContext(),dp);int height=size.getHeightInPixels(getContext());
    reply.put("heightCss",mapped.requiredCss(height));
    if(!wanted){call.resolve(reply);return;}
-   if(mapped.height<height){bannerPlacement="reserving "+height+"px (have "+mapped.height+"px)";if(container!=null)container.setVisibility(View.INVISIBLE);reply.put("status","reserve");call.resolve(reply);return;}
+   if(mapped.height<height){geometryValid=false;bannerPlacement="reserving "+height+"px (have "+mapped.height+"px)";if(container!=null)container.setVisibility(View.INVISIBLE);reply.put("status","reserve");call.resolve(reply);return;}
    int offset=mapped.centeredTop(height);
    boolean needsLoad=banner==null||bannerWidth!=width||bannerFailedAt>0&&System.currentTimeMillis()-bannerFailedAt>=30000;
    if(needsLoad){destroyBanner();bannerFailedAt=0;bannerWidth=width;container=new FrameLayout(getActivity());container.setClipChildren(true);root.addView(container);banner=new BannerAdView(getActivity());container.addView(banner,new FrameLayout.LayoutParams(width,height));banner.setAdSize(size);final int g=++bannerGeneration;
@@ -114,9 +126,9 @@ public class WaterAdsPlugin extends Plugin {
    FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,height);params.gravity=Gravity.TOP|Gravity.LEFT;params.leftMargin=mapped.x-root.getPaddingLeft();params.topMargin=offset-root.getPaddingTop();container.setLayoutParams(params);geometryValid=true;visibility.run();bannerPlacement="placed "+width+"x"+height+"px";
    if(needsLoad){bannerRequests++;bannerSdk="loading";WaterAnalyticsPlugin.ad("banner","request");banner.loadAd(new AdRequest.Builder(BuildConfig.BANNER_AD_UNIT_ID).build());}
    reply.put("status","placed");call.resolve(reply);
-  }catch(Exception e){if(wanted)bannerPlacement="exception: "+e.getClass().getSimpleName()+" "+e.getMessage();if(container!=null)container.setVisibility(View.INVISIBLE);call.resolve();}
+  }catch(Exception e){geometryValid=false;if(wanted)bannerPlacement="exception: "+e.getClass().getSimpleName()+" "+e.getMessage();if(container!=null)container.setVisibility(View.INVISIBLE);call.resolve();}
  });}
- @Override protected void handleOnPause(){foreground=false;geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);}
+ @Override protected void handleOnPause(){if(active!=null)leftHost=true;foreground=false;geometryValid=false;if(container!=null)container.setVisibility(View.INVISIBLE);}
  @Override protected void handleOnResume(){foreground=true;preload();/* DOM must remeasure before a banner becomes visible. */}
- @Override protected void handleOnDestroy(){destroyed=true;generation++;loading=false;handler.removeCallbacksAndMessages(null);if(loader!=null)loader.cancelLoading();loader=null;if(ad!=null){ad.setAdEventListener(null);ad=null;}if(displayed!=null){displayed.setAdEventListener(null);displayed=null;}if(active!=null){PluginCall c=active;active=null;FullscreenAds.release(this,getContext(),shown);result(c,"closed");}destroyBanner();if(FullscreenAds.visibility==visibility)FullscreenAds.visibility=null;}
+ @Override protected void handleOnDestroy(){destroyed=true;generation++;loading=false;handler.removeCallbacksAndMessages(null);if(loader!=null)loader.cancelLoading();loader=null;if(ad!=null){ad.setAdEventListener(null);ad=null;}if(displayed!=null){displayed.setAdEventListener(null);displayed=null;}if(active!=null){PluginCall c=active;active=null;FullscreenAds.release(this,getContext(),shown);result(c,"closed");}destroyBanner();if(FullscreenAds.visibility==visibility)FullscreenAds.visibility=null;if(FullscreenAds.windowChanged==windowChanged)FullscreenAds.windowChanged=null;}
 }

@@ -6,8 +6,11 @@ import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private boolean darkTopIcons=false,darkBottomIcons=false;
+    void setSurfaceIcons(boolean top, boolean bottom){darkTopIcons=top;darkBottomIcons=bottom;styleNavigationBar();}
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(WaterSurfacePlugin.class);
         registerPlugin(FeelHapticsPlugin.class);
         registerPlugin(WaterRewardedPlugin.class);
         registerPlugin(WaterAdsPlugin.class);
@@ -20,6 +23,7 @@ public class MainActivity extends BridgeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) styleNavigationBar();
+        if (FullscreenAds.windowChanged != null) FullscreenAds.windowChanged.run();
     }
 
     private void styleNavigationBar() {
@@ -28,7 +32,8 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getWindow().setNavigationBarContrastEnforced(false);
         }
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(darkTopIcons);
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
-            .setAppearanceLightNavigationBars(false);
+            .setAppearanceLightNavigationBars(darkBottomIcons);
     }
 }

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Dedicated preview emulator; retain host observations even if the guest disconnects.
+set -euo pipefail
+mkdir -p upgrade-debug
+adb logcat -v threadtime -b crash -b system -b main -s AndroidRuntime:E ActivityManager:W chromium:E Capacitor/Console:E > upgrade-debug/android.log 2>&1 &
+logpid=$!
+on_exit() {
+  local result=$?
+  kill "$logpid" 2>/dev/null || true
+  if (( result )); then
+    { free -m; df -h /; cat /sys/fs/cgroup/memory.events 2>/dev/null || true; adb devices -l; sudo -n dmesg 2>/dev/null | grep -Ei "qemu|segfault|out of memory|killed process" | tail -30 || true; } > upgrade-debug/runner.txt 2>&1
+  fi
+}
+trap on_exit EXIT
+adb shell wm size 540x960
+adb shell wm density 200
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+node --import tsx tools/upgrade-60.mts android "$1" "$2" upgrade-result.json

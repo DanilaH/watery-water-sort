@@ -11,3 +11,6 @@ android/**/build/
 
 *.p12
 !android/debug-signing/public-test.p12
+
+# Generated from the same source as the current instrumented candidate.
+android/app/src/androidTest/assets/qa61/

@@ -1,24 +1,34 @@
 name: Installed optimized APK smoke
 on:
-  workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ['Android optimized release validation']
     branches: [main]
-    paths: ['.github/workflows/android-device-review.yml']
+    types: [completed]
 permissions:
   contents: read
   actions: read
 jobs:
   device:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/download-artifact@v4
         with:
           name: perelevy-optimized-validation
-          run-id: 41988374668
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: optimized
+      - name: Verify candidate provenance
+        working-directory: optimized
+        env:
+          EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          test "$(cat candidate-commit.txt)" = "$EXPECTED_COMMIT"
+          sha256sum --check candidate-apk.sha256
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -42,4 +52,14 @@ jobs:
           name: perelevy-installed-apk-evidence
           path: device-smoke/
           if-no-files-found: warn
+          retention-days: 14
+      # Promote the exact bytes installed above. This job has no signing secrets.
+      - name: Recheck signed APK after the installed smoke
+        working-directory: optimized
+        run: sha256sum --check candidate-apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perelevy-rustore-apk
+          path: optimized/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           retention-days: 14

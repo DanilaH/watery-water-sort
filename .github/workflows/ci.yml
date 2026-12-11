@@ -22,6 +22,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: python3 tools/test-native-ads.py --baseline && python3 tools/test-native-ads.py
       - run: npx cap sync android
       - run: chmod +x android/gradlew && cd android && ./gradlew testDebugUnitTest assembleDebug processReleaseMainManifest --no-daemon
@@ -93,16 +94,94 @@ jobs:
         if: matrix.shard == 1
         run: npm run build && npx playwright test --config=playwright.production.config.ts --workers=2
 
+  baseline60:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci && npm run android:sync
+      - run: chmod +x android/gradlew && cd android && ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-baseline-60
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  upgrade:
+    needs: [native, baseline60]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-baseline-60
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: watery-water-sort-debug
+          path: candidate
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          # Exact emulator used for the successful installed 0.60 release smoke (run 41988374668).
+          emulator-build: 16740729
+          ram-size: 3072M
+          cores: 2
+          profile: pixel_2
+          disable-animations: true
+          # AOSP upgrade fixture. The separately signed device smoke remains on API 35.
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: preview-upgrade-diagnostics
+          path: |
+            upgrade-diagnostics.json
+            upgrade-debug/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-upgrade-60-to-61
+          path: upgrade-result.json
+          if-no-files-found: error
+
   # Preserve the original required-check name and fail closed on any failed shard.
   check:
     if: ${{ always() }}
-    needs: [native, browser]
+    needs: [native, browser, upgrade]
     runs-on: ubuntu-24.04
     steps:
       - name: Require native and every browser shard
         env:
           NATIVE_RESULT: ${{ needs.native.result }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           test "$NATIVE_RESULT" = success
           test "$BROWSER_RESULT" = success
+          test "$UPGRADE_RESULT" = success

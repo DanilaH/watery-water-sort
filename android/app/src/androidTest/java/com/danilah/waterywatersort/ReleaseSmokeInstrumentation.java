@@ -69,6 +69,24 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             js(activity, "document.body && document.body.innerText.slice(0,1500)"));
     }
 
+    // Exercise Android's virtual accessibility nodes, not canvas coordinates or DOM clicks.
+    private void accessibleClick(String name) throws Exception {
+        long until=android.os.SystemClock.uptimeMillis()+12000;
+        while(android.os.SystemClock.uptimeMillis()<until){
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            if(root!=null)for(android.view.accessibility.AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(name)){
+                String t=String.valueOf(n.getText()),d=String.valueOf(n.getContentDescription());
+                if((t.startsWith(name)||d.startsWith(name))&&n.isEnabled()&&n.isClickable()&&n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return;
+            }
+            Thread.sleep(150);
+        }
+        fail("No clickable Android accessibility node: "+name);
+    }
+    private void semanticPour(MainActivity a,int from,int to,int moves)throws Exception{
+        accessibleClick("Колба "+from+".");accessibleClick("Колба "+to+".");
+        waitFor(a,"document.querySelector('#moves').textContent==='Ходов: "+moves+"' && !document.body.classList.contains('pouring')");
+    }
+
     private void smoke() throws Exception {
         MainActivity activity = launch();
         try {
@@ -101,6 +119,11 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             waitFor(activity, "!document.body.hasAttribute('data-booting') && !document.querySelector('#dialog').open");
             assertEquals(saved, js(activity, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
             screenshot("resumed");
+            semanticPour(activity,2,4,1);
+            accessibleClick("Отмена");
+            waitFor(activity,"document.querySelector('#moves').textContent==='Ходов: 0' && !document.body.classList.contains('pouring')");
+            semanticPour(activity,2,4,1);semanticPour(activity,1,2,2);semanticPour(activity,4,1,3);
+            waitFor(activity,"!document.querySelector('#continue').hidden");
             // Activity recreation reloads the production assets and existing save.
             MainActivity previous = activity;
             runOnMainSync(previous::finish);
@@ -108,6 +131,18 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             MainActivity fresh = launch();
             waitFor(fresh, "document.body && !document.body.hasAttribute('data-booting') && document.querySelector('#home-play')?.textContent === 'Продолжить'");
             assertEquals(saved, js(fresh, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
+            // This asset exists only in the optimized validation test APK.
+            if (java.util.Arrays.asList(getContext().getAssets().list("qa61")).contains("profile.js")) {
+                try (java.io.InputStream asset=getContext().getAssets().open("qa61/profile.js")) {
+                    String script=new String(asset.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    js(fresh,script+";WaterProfile61.profile().then(p=>window.__saveProfile=p);void 0");
+                    waitFor(fresh,"window.__saveProfile");
+                    String data=js(fresh,"window.__saveProfile");
+                    File file=new File(getTargetContext().getExternalFilesDir(null),"release-smoke/save-profile.json");
+                    try(FileOutputStream out=new FileOutputStream(file)){out.write(data.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+                    assertTrue(data, "true".equals(js(fresh,"__saveProfile.errors.length===0 && __saveProfile.samples.length===3")));
+                }
+            }
             runOnMainSync(fresh::finish);
         } finally { runOnMainSync(activity::finish); }
     }

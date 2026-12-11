@@ -140,7 +140,7 @@ export class WaterScene extends Phaser.Scene {
   private arrangeFrom?:ReturnType<typeof layout>;private arrangeAt=0;
   get arranging(){return !!this.arrangeFrom&&performance.now()-this.arrangeAt<480;}
   reflow(from:ReturnType<typeof layout>){if(this.reduced)return;this.arrangeFrom=from;this.arrangeAt=performance.now();this.previousSignature='';}
-  positions(){const key=`${this.viewWidth}:${this.viewHeight}:${this.slots}:${goalList(this.goal).map(g=>g.index).join(',')}:${miniIndex(this.goal)??-1}`;if(key!==this.layoutKey){this.layoutKey=key;this.layoutCache=miniLayout(goalList(this.goal).length?goalLayout(this.viewWidth,this.viewHeight,this.slots,goalList(this.goal).map(g=>g.index)):layout(this.viewWidth,this.viewHeight,this.slots),miniIndex(this.goal));}const p=Math.min(1,(performance.now()-this.arrangeAt)/480);if(this.arrangeFrom&&p<1){const u=p*p*(3-2*p);return this.layoutCache.map((r,i)=>{const a=this.arrangeFrom![i]??{...r,y:r.y+24};return {...r,x:a.x+(r.x-a.x)*u,y:a.y+(r.y-a.y)*u,w:a.w+(r.w-a.w)*u,h:a.h+(r.h-a.h)*u};});}this.arrangeFrom=undefined;return this.layoutCache;}
+  positions(now=performance.now()){const key=`${this.viewWidth}:${this.viewHeight}:${this.slots}:${goalList(this.goal).map(g=>g.index).join(',')}:${miniIndex(this.goal)??-1}`;if(key!==this.layoutKey){this.layoutKey=key;this.layoutCache=miniLayout(goalList(this.goal).length?goalLayout(this.viewWidth,this.viewHeight,this.slots,goalList(this.goal).map(g=>g.index)):layout(this.viewWidth,this.viewHeight,this.slots),miniIndex(this.goal));}const p=Math.min(1,(now-this.arrangeAt)/480);if(this.arrangeFrom&&p<1){const u=p*p*(3-2*p);return this.layoutCache.map((r,i)=>{const a=this.arrangeFrom![i]??{...r,y:r.y+24};return {...r,x:a.x+(r.x-a.x)*u,y:a.y+(r.y-a.y)*u,w:a.w+(r.w-a.w)*u,h:a.h+(r.h-a.h)*u};});}return this.layoutCache;}
   reveal(){this.entrance=this.reduced?0:performance.now();this.previousSignature='';}
   stallReaction(){
     if(this.reduced)return;
@@ -330,9 +330,10 @@ export class WaterScene extends Phaser.Scene {
     }
     return {poly,transform};
   }
-  update(){
+  update(){this.renderAt(performance.now());}
+  private renderAt(now:number){
     if(!this.ink)return;
-    const now=performance.now(),dt=Math.min(.035,(now-this.lastFrame)/1000||.016);this.lastFrame=now;this.frameStep=dt;
+    const dt=Math.min(.035,(now-this.lastFrame)/1000||.016);this.lastFrame=now;this.frameStep=dt;
     if(this.iceRelease&&now-this.iceRelease.start>=680)this.iceRelease=undefined;
     if(this.selected!==this.lastSelected){if(this.lastSelected!==null)this.land(this.lastSelected,2);if(this.selected!==null)this.land(this.selected,2);this.lastSelected=this.selected;}
     if(this.reduced){this.liquid.clear();this.bodyMotion.clear();}
@@ -353,7 +354,8 @@ export class WaterScene extends Phaser.Scene {
     // Keep rendering through reflow, including its terminal frame before sleeping.
     if(!this.arrangeFrom&&!this.reveals.size&&!this.iceRelease&&!this.flight&&!corkAnimating&&!settling&&!shaking&&!activeSettle&&!this.bursts.length&&!this.particles.length&&now-this.entrance>260&&signature===this.previousSignature)return;
     this.previousSignature=signature;this.glass?.beginFrame();this.hitPolygons.clear();this.ink.clear();this.flyingInk.clear();this.fx.clear();for(const l of this.queueLabels)l.setVisible(false);for(const l of this.activeLabels){l.setVisible(false);this.labels.push(l);}this.activeLabels=[];
-    const poses=this.positions(),f=this.flight;
+    // Readers (HUD, accessibility, hit testing) cannot acknowledge the terminal frame.
+    const poses=this.positions(now),f=this.flight;if(this.arrangeFrom&&now-this.arrangeAt>=480)this.arrangeFrom=undefined;
     const frame=f?pourFrame(now-f.start,f.timing):{t:0,remaining:0,tail:-1},t=frame.t,transfer=f?pourTransfer(t):0;
     if(f&&t>=.73&&!f.received){f.received=true;this.land(f.to,f.amount);this.onReceive();}
     if(f&&t>=.25&&!this.startedSound){this.startedSound=true;if(t<.73)this.onPour(frame.remaining,(f.before[f.to].length+f.amount*transfer)/capacityAt(this.goal,f.to),(f.before[f.to].length+f.amount)/capacityAt(this.goal,f.to));}

@@ -1,6 +1,7 @@
 import {hint48} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,moved,attempt,restarted,levelKey,type Save} from '../../src/core/session';
+import {campaign} from '../../src/core/campaign';
 import {settleEconomy} from '../../src/core/economy';
 async function saved(p:Page):Promise<Save>{return p.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));}
 async function open(p:Page,s:Save){s.settings.sound=false;await p.addInitScript(s=>{if(sessionStorage.e42)return;sessionStorage.e42='1';localStorage.setItem('water-sort-v1',JSON.stringify(s));},s);await p.goto('/');await p.locator('#home-play').click();await p.waitForTimeout(250);}
@@ -9,7 +10,8 @@ test('one paid hint is restored on repeated click and reload, and does not promi
  await open(page,{...fresh(),current:2});await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');expect((await saved(page)).wallet!.hints).toBe(2);expect((await saved(page)).wallet!.shuffles).toBe(3);await hint48(page);expect((await saved(page)).wallet!.hints).toBe(2);await page.reload();await page.locator('#home-play').click();await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');expect((await saved(page)).wallet!.hints).toBe(2);
 });
 test('empty inventory offers an explicit purchase and a rewarded grant does not automatically spend coins',async({page})=>{
- const s={...fresh(),current:2};s.wallet!.hints=0;await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return []}async ack(){}async cancel(){}async request(level){return {status:'rewarded',receipt:{token:'coin-proof',level}}}}`}));await open(page,s);await hint48(page);await expect(page.getByRole('heading',{name:'Монеты',exact:true})).toBeVisible();await coinButton(page).click();await expect(page.getByRole('heading',{name:'3 подсказки хода',exact:true})).toBeVisible();let n=await saved(page);expect(n.wallet!.coins).toBe(80);expect(n.wallet!.hints).toBe(0);expect(n.wallet!.shuffles).toBe(3);expect((await saved(page)).wallet!.coins).toBe(80);await page.locator('dialog').getByRole('button',{name:'Отмена',exact:true}).click();expect((await saved(page)).wallet!.coins).toBe(80);await hint48(page);await page.getByRole('button',{name:'Купить за 60 монет',exact:true}).click();await expect(page.locator('dialog')).toBeHidden();n=await saved(page);expect(n.wallet).toMatchObject({coins:20,hints:3});await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');expect((await saved(page)).wallet!.hints).toBe(2);
+ await page.route('**/src/main.ts',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text())+'\nwindow.offerEvents=analytics.recent;'});});
+ const s={...fresh(),current:2};s.wallet!.hints=0;await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return []}async ack(){}async cancel(){}async request(level){return {status:'rewarded',receipt:{token:'coin-proof',level}}}}`}));await open(page,s);await hint48(page);await expect(page.getByRole('heading',{name:'Монеты',exact:true})).toBeVisible();await coinButton(page).click();await expect(page.getByRole('heading',{name:'3 подсказки хода',exact:true})).toBeVisible();let n=await saved(page);expect(n.wallet!.coins).toBe(80);expect(n.wallet!.hints).toBe(0);expect(n.wallet!.shuffles).toBe(3);expect((await saved(page)).wallet!.coins).toBe(80);await page.locator('dialog').getByRole('button',{name:'Отмена',exact:true}).click();expect((await saved(page)).wallet!.coins).toBe(80);await hint48(page);await page.getByRole('button',{name:'Купить за 60 монет',exact:true}).click();await expect(page.locator('dialog')).toBeHidden();n=await saved(page);expect(n.wallet).toMatchObject({coins:20,hints:3});expect(await page.evaluate(()=>(window as any).offerEvents.filter((e:any)=>['coins_offer','boost_offer'].includes(e.name)).map((e:any)=>[e.name,e.data.reason,e.data.balance,e.data.amount]))).toEqual([['coins_offer','hint',0,80],['boost_offer','hint',80,60],['boost_offer','hint',80,60]]);await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');expect((await saved(page)).wallet!.hints).toBe(2);
 });
 test('a failed hint save neither consumes inventory nor displays unsaved advice',async({page})=>{
  await open(page,{...fresh(),current:2});const before=await saved(page);await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('Quota')};});await hint48(page);await expect(page.locator('#status')).toContainText('не принято');expect(await saved(page)).toEqual(before);
@@ -34,9 +36,13 @@ test('short portrait banner fits before the native SDK can report a height',asyn
  const slot=(await page.locator('#banner-slot').boundingBox())!;
  expect(slot.height).toBe(50);expect(slot.y+slot.height).toBeLessThanOrEqual(420);
 });
-test('interstitial only runs on Next, no-fill continues immediately, and its opportunity survives reload',async({page})=>{
- let s=fresh();s.current=2;s.completed=[levels[0].id,levels[1].id];for(const m of levels[2].witness)s=moved(s,m);s=settleEconomy(s);
- await page.route('**/src/platform/ads.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Ads{native=true;prepare(){}banner(){}async show(){sessionStorage.ads42=String(Number(sessionStorage.ads42||0)+1);return {status:'unavailable'}}}`}));await open(page,s);expect(await page.evaluate(()=>sessionStorage.ads42||'0')).toBe('0');await page.locator('#continue').click();await expect(page.locator('#level-title')).not.toContainText('Уровень 3');expect(await page.evaluate(()=>sessionStorage.ads42)).toBe('1');expect((await saved(page)).wallet!.adAttemptAfter).toBeGreaterThan(Date.now());
+for(const stage of [3,4,5])test(`interstitial eligibility after winning stage ${stage}`,async({page})=>{
+ let s=fresh();s.current=campaign[stage-1];s.completed=campaign.slice(0,stage-1).map(i=>levels[i].id);for(const m of levels[s.current].witness)s=moved(s,m);s=settleEconomy(s);
+ await page.route('**/src/platform/ads.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Ads{native=true;prepare(){}banner(){}async show(){sessionStorage.ads42='1';return {status:'unavailable'}}}`}));
+ await open(page,s);expect(await page.evaluate(()=>sessionStorage.ads42)).toBeUndefined();
+ await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень '+(stage+1));
+ expect(await page.evaluate(()=>sessionStorage.ads42)).toBe(stage===5?'1':undefined);
+ if(stage===5)expect((await saved(page)).wallet!.adAttemptAfter).toBeGreaterThan(Date.now());
 });
 
 test('earned native coins recover even when the game backup predates its offer',async({page})=>{
@@ -49,4 +55,32 @@ test('rapid reward clicks keep one request active and the game blocked until it 
 
 test('earned coins retry a failed game save without requesting a second advertisement',async({page})=>{
  const s={...fresh(),current:2};s.wallet!.hints=0;await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return []}async ack(){}async cancel(){}async request(level){window.calls42=(window.calls42||0)+1;const set=Storage.prototype.setItem;window.restore42=()=>Storage.prototype.setItem=set;Storage.prototype.setItem=function(k,v){if(k.startsWith('water-sort-v1'))throw Error('Full');return set.call(this,k,v)};return {status:'rewarded',receipt:{token:'save-retry-coins',level}}}}`}));await open(page,s);await hint48(page);await coinButton(page).click();await expect(page.locator('.dialog-body')).toContainText('ожидает сохранения');expect((await saved(page)).wallet!.coins).toBe(0);await page.evaluate(()=>(window as any).restore42());await coinButton(page).click();await expect(page.getByRole('heading',{name:'3 подсказки хода',exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as any).calls42)).toBe(1);expect((await saved(page)).wallet!.receipts).toEqual(['save-retry-coins']);
+});
+
+test('a pending receipt query never blocks Next; late receipts use the new level and all reach ack',async({page})=>{
+ let s=fresh();for(const m of levels[0].witness)s=moved(s,m);
+ await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{pending(){return new Promise(resolve=>window.deliver61=()=>resolve(['a','b'].map(token=>({token,level:'coins:'+token}))))}ack(t){(window.acks61??=[]).push(t);return new Promise(()=>{})}}`}));
+ await open(page,settleEconomy(s));await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
+ await page.evaluate(()=>(window as any).deliver61());await expect(page.locator('#coins')).toHaveText('190');await expect(page.locator('#wallet')).toBeEnabled();
+ expect(await page.evaluate(()=>(window as any).acks61)).toEqual(['a','b']);expect((await saved(page)).current).toBe(campaign[1]);
+});
+
+test('hanging ack allows a 60 coin purchase; restart and redelivery keep the remaining 50',async({page})=>{
+ const s=fresh();s.current=2;s.wallet!.coins=30;s.wallet!.hints=0;
+ await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return [{token:'a',level:'coins:a'}]}ack(){return new Promise(()=>{})}}`}));
+ await open(page,s);await expect(page.locator('#coins')).toHaveText('110');await hint48(page);await page.getByRole('button',{name:'Купить за 60 монет',exact:true}).click();
+ await page.reload();await expect(page.locator('#home-coins')).toHaveText('50');expect((await saved(page)).wallet!.receipts).toEqual(['a']);
+});
+
+for(const viewport of [{width:320,height:568},{width:390,height:844}])test('shared slot stays below map, field and pause '+viewport.width,async({page})=>{
+ await page.setViewportSize(viewport);await page.route('**/src/platform/ads.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Ads{native=true;prepare(){}banner(v){window.wants61=v}}`}));
+ await page.goto('/');const slot=page.locator('#banner-slot');const initial=await slot.boundingBox();expect(initial!.height).toBe(60);
+ for(const [open,area] of [['#home-levels','dialog'],['dialog .dialog-close','#home-play'],['#home-play','nav.boosters'],['#settings','dialog']]){
+  await page.locator(open).click();const box=await page.locator(area).boundingBox();expect(box!.y+box!.height).toBeLessThanOrEqual(initial!.y+1);expect(await slot.boundingBox()).toEqual(initial);expect(await page.evaluate(()=>(window as any).wants61)).toBe(true);
+ }
+});
+
+test('unrecognized native entitlement stays pending without starving a later valid coin receipt',async({page})=>{
+ await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return [{token:'future',level:'tube:water-999@1:1'},{token:'coins',level:'coins:ordinary'}]}async ack(t){(window.ackAudit??=[]).push(t)}}`}));
+ await open(page,fresh());await expect(page.locator('#coins')).toHaveText('80');expect(await page.evaluate(()=>(window as any).ackAudit)).toEqual(['coins']);
 });
