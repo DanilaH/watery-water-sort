@@ -479,13 +479,23 @@ $('rescue').onclick=()=>help();
 function menu(){
  const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',primary:true,action:close}]);
  const grid=document.createElement('div');grid.className='levels';
- campaign.forEach(i=>{const l=levels[i],b=document.createElement('button'),done=state.completed.includes(l.id),available=levelAvailable(state,i);b.dataset.level=l.id;
+ const pageSize=50,pages=Math.ceil(campaign.length/pageSize);
+ let page=Math.floor((stageNumber(state.current)-1)/pageSize);
+ const nav=document.createElement('nav'),previous=document.createElement('button'),next=document.createElement('button'),jump=document.createElement('select');
+ nav.className='map-pages';nav.setAttribute('aria-label','Страницы уровней');
+ previous.type=next.type='button';previous.textContent='‹';next.textContent='›';
+ previous.setAttribute('aria-label','Предыдущие 50 уровней');next.setAttribute('aria-label','Следующие 50 уровней');jump.setAttribute('aria-label','Диапазон уровней');
+ for(let j=0;j<pages;j++){const option=document.createElement('option');option.value=String(j);option.textContent=(1+j*pageSize)+'–'+Math.min(campaign.length,(j+1)*pageSize);jump.append(option);}
+ nav.append(previous,jump,next);body.append(nav,grid);
+ function renderPage(){grid.replaceChildren();jump.value=String(page);previous.disabled=page===0;next.disabled=page===pages-1;
+ campaign.slice(page*pageSize,(page+1)*pageSize).forEach(i=>{const l=levels[i],b=document.createElement('button'),done=state.completed.includes(l.id),available=levelAvailable(state,i);b.dataset.level=l.id;
   b.disabled=!available;b.classList.add('gel-button');if(i===state.current)b.classList.add('gel-primary');b.textContent=String(stageNumber(i));b.classList.toggle('completed',done);if(i===state.current)b.setAttribute('aria-current','step');
   b.setAttribute('aria-label',`Уровень ${stageNumber(i)}${l.goals?', две большие колбы':l.goal?', большая бутылка':''}${l.mini!==undefined?', мини-колба':''}${l.ice!==undefined?', лёд':''}${l.hidden?', скрытые слои':''}${done?', пройден':!available?', закрыт':''}`);
   const earned=earnedStars(state,i);if(available&&isHard(i)){const difficulty=document.createElement('small');difficulty.className='level-hard';difficulty.textContent='Сложный';b.append(difficulty);}
 
   const mark=document.createElement('small');mark.className='level-stars';mark.replaceChildren(...Array.from({length:3},(_,index)=>{const star=document.createElement('span');star.className='map-star';star.dataset.filled=String(index<earned);star.textContent=index<earned?'★':'☆';star.setAttribute('aria-hidden','true');return star;}));mark.setAttribute('aria-label',`${earned} из 3 звёзд`);if(done)b.append(mark);else if(i===state.current){const label=document.createElement('small');label.className='map-current';label.textContent='Текущий';b.append(label);}b.onclick=()=>switchLevel(i);grid.append(b);
- });body.append(grid);
+ });body.scrollTop=0;}
+ previous.onclick=()=>{page--;renderPage()};next.onclick=()=>{page++;renderPage()};jump.onchange=()=>{page=Number(jump.value);renderPage()};renderPage();
  const current=grid.querySelector<HTMLElement>('[aria-current="step"]');
  if(current)body.scrollTop+=current.getBoundingClientRect().top-body.getBoundingClientRect().top-(body.clientHeight-current.offsetHeight)/2;
 

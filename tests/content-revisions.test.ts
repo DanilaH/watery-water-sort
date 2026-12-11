@@ -6,8 +6,8 @@ import {levels,allLevels,levelByKey,levelFor,activeKey,levelKey,fresh,attempt,re
 import {settleEconomy} from '../src/core/economy';import {totalStars,earnedStars} from '../src/core/progress';
 import {SaveStore} from '../src/platform/storage';import {solveHint} from '../src/core/hintSolver';import {won} from '../src/core/rules';
 const changed=levels.slice(0,60).map((l,i)=>l.version>1?i:-1).filter(i=>i>=0);
-test('the hardcore campaign adds forty stages; all original content identities remain replayable',()=>{
- expect(levels).toHaveLength(100);expect(allLevels).toHaveLength(162);
+test('the campaign extends to 500 stages; all original content identities remain replayable',()=>{
+ expect(levels).toHaveLength(500);expect(allLevels).toHaveLength(562);
  levels.slice(0,60).forEach((l,i)=>{expect(levelByKey(`${l.id}@1`)).toEqual(legacy[i]);if(l.version===1)expect(l).toEqual(legacy[i]);else expect(l.id).toBe(legacy[i].id);});
 });
 test('every historical path still loads, resumes, restarts and earns its original stars, including hidden memory and buffers',()=>{

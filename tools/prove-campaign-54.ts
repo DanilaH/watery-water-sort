@@ -1,7 +1,7 @@
 /** Publish current-bank optima only after independent Python no-shorter-path verification. */
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFileSync} from 'node:child_process';
-import {levels,levelGoals} from '../src/core/session';import {goalStart} from '../src/core/goalStart';import {goalList,transition} from '../src/core/rules';
+import original from '../src/core/levels.json' with {type:'json'};import {levelGoals,type Level} from '../src/core/session';const levels=original as Level[];import {goalStart} from '../src/core/goalStart';import {goalList,transition} from '../src/core/rules';
 const temp=mkdtempSync(join(tmpdir(),'campaign54-')),dir='docs/audits/campaign-54';
 try{
  const binary=join(temp,'optimal');execFileSync('g++',['-O3','-std=c++17','tools/optimal-levels.cpp','-o',binary]);

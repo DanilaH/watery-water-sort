@@ -90,3 +90,6 @@ body .levels button .map-current{font-size:10px;line-height:1.1}
 .explore-by-touch .accessible-field button{pointer-events:auto}
 .accessible-field button:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:inset 0 0 0 5px #23466f;border-radius:12px}
 .field-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.map-pages{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:center;gap:12px;padding:4px 0;background:var(--panel-bg,#192c55);border-radius:12px}
+.map-pages button,.map-pages select{min-width:44px;min-height:44px;font:inherit;color:inherit;background:transparent;border:0;text-align:center}.map-pages select option{color:#172744;background:white}.map-pages button{font-size:26px}.map-pages button:disabled{opacity:.35}

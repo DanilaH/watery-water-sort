@@ -20,7 +20,7 @@ describe('rules',()=>{
 });
 describe('bank and solver',()=>{
  it('independently replays all campaign witnesses with their actual capacities and goals',()=>{
-  expect(levels).toHaveLength(100);
+  expect(levels).toHaveLength(500);
   for(const l of levels){const gs=l.goals??(l.goal?[l.goal]:[]);let opened=l.ice===undefined,b:Board=l.initial.map(t=>[...t]);for(const m of l.witness){
    expect(opened||m.from!==l.ice&&m.to!==l.ice).toBe(true);const source=b[m.from],target=b[m.to],sourceSealed=m.from!==l.mini&&source.length===4&&source.every(c=>c===source[0])&&!gs.some(g=>g.color===source[0]),capacity=m.to===l.mini?2:gs.some(g=>g.index===m.to)?8:4;
    expect(gs.some(g=>g.index===m.from)).toBe(false);expect(source.length).toBeGreaterThan(0);expect(target.length+m.amount).toBeLessThanOrEqual(capacity);
@@ -77,14 +77,15 @@ describe('night art upgrade',()=>{
 
 describe('connected pouring',()=>{
  it('keeps the liquid at the outlet throughout legal pours, including the last partial unit',()=>{
+  const tested=new Set<string>();
   for(const [width,height] of [[288,263],[358,582],[452,176],[736,762]])for(const level of levels){
    let board:Board=level.initial,rules=levelGoals(level);const gs=level.goals??(level.goal?[level.goal]:[]),ps=miniLayout(gs.length?goalLayout(width,height,board.length,gs.map(g=>g.index)):layout(width,height,board.length),level.mini);
-   for(const m of level.witness){const before=board[m.from].length,capacity=capacityAt(levelGoals(level),m.from),plan=planPour(ps[m.from],ps[m.to],width,height,before*4/capacity,(before-m.amount)*4/capacity);
+   for(const m of level.witness){const before=board[m.from].length,capacity=capacityAt(levelGoals(level),m.from);const key=JSON.stringify([width,height,ps[m.from],ps[m.to],before,capacity,m.amount]);if(!tested.has(key)){tested.add(key);const plan=planPour(ps[m.from],ps[m.to],width,height,before*4/capacity,(before-m.amount)*4/capacity);
     for(const t of [.25,.35,.5,.65,.729]){const r=pourPose(ps[m.from],ps[m.to],t,width,height,0,plan),c=Math.cos(r.angle),s=Math.sin(r.angle);
      const poly=vesselPolygon(r.w,r.h).map(p=>({x:r.x+p.x*c-p.y*s,y:r.y+p.x*s+p.y*c})),units=before-m.amount*pourTransfer(t),lip=r.y+r.tipX*s;
      expect(Math.abs(surface(poly,units/capacity*LIQUID_FILL)-lip)).toBeLessThan(.02);
      const b=bounds(r,r.angle);expect(b.left).toBeGreaterThanOrEqual(4.99);expect(b.right).toBeLessThanOrEqual(width-4.99);expect(b.top).toBeGreaterThanOrEqual(4.99);expect(b.bottom).toBeLessThanOrEqual(height-4.99);
-    }const next=transition(board,m,rules);board=next.board;rules=next.rules;
+    }}const next=transition(board,m,rules);board=next.board;rules=next.rules;
    }
   }
  }, 15000);

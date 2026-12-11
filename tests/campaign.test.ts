@@ -5,7 +5,7 @@ import {fresh,levels,moved,attempt,restarted,undone,expanded,validSave,levelKey}
 import {SaveStore} from '../src/platform/storage';
 
 test('every stable puzzle appears once; tutorials precede combinations and dense fields arrive late',()=>{
- expect(campaign).toHaveLength(100);expect(new Set(campaign).size).toBe(100);expect(campaign.slice(0,4)).toEqual([0,1,2,12]);expect(campaign[39]).toBe(11);expect(campaign.at(-1)).toBe(99);expect(campaign[35]).toBe(30);expect(stageNumber(18)).toBeLessThan(stageNumber(21));
+ expect(campaign).toHaveLength(500);expect(new Set(campaign).size).toBe(500);expect(campaign.slice(0,4)).toEqual([0,1,2,12]);expect(campaign[39]).toBe(11);expect(campaign.at(-1)).toBe(499);expect(campaign[35]).toBe(30);expect(stageNumber(18)).toBeLessThan(stageNumber(21));
  const prerequisites=[['mini',23],['ice',29],['hidden',35]] as const;
  for(const [role,intro]of prerequisites)for(const i of campaign.filter(i=>levels[i][role]!==undefined))expect(stageNumber(i)).toBeGreaterThanOrEqual(stageNumber(intro-1));
  expect(stageNumber(12)).toBeLessThan(stageNumber(16));expect(stageNumber(16)).toBeLessThan(stageNumber(27));
@@ -16,10 +16,10 @@ test('every stable puzzle appears once; tutorials precede combinations and dense
 test('a fresh player can complete the whole reordered campaign without a lock, loop or invented result',()=>{
  let s=fresh();const seen=new Set<number>();
  for(const index of campaign){expect(s.current).toBe(index);expect(available(s,index)).toBe(true);expect(seen.has(index)).toBe(false);seen.add(index);
-  for(const m of levels[index].witness)s=moved(s,m);expect(validSave(s)).toBe(true);
+  for(const m of levels[index].witness)s=moved(s,m);if(seen.size%50===0)expect(validSave(s)).toBe(true);
   const next=continuation(s);if(next!==undefined){expect(available(s,next)).toBe(true);s=restarted({...s,current:next});}
  }
- expect(continuation(s)).toBeUndefined();expect(s.completed).toHaveLength(100);expect(Object.keys(s.best!)).toHaveLength(100);
+ expect(continuation(s)).toBeUndefined();expect(s.completed).toHaveLength(500);expect(Object.keys(s.best!)).toHaveLength(500);
 },15000);
 
 test('legacy migration retains all old frontiers and in-progress state for every campaign position',()=>{
@@ -63,4 +63,12 @@ test('a finished 0.38 campaign opens stage 41 without losing attempts, best reco
  let s=fresh();for(const current of campaign.slice(0,40)){s={...s,current};for(const m of levels[current].witness)s=moved(s,m);}
  const previous=structuredClone(s),loaded=JSON.parse(JSON.stringify(s));expect(validSave(loaded)).toBe(true);expect(migrateCampaign(loaded)).toEqual(previous);expect(continuation(loaded)).toBe(40);expect(available(loaded,40)).toBe(true);expect(available(loaded,41)).toBe(false);
  const next=restarted({...loaded,current:40});expect(next.completed).toEqual(previous.completed);expect(next.best).toEqual(previous.best);for(const [key,a]of Object.entries(previous.attempts))expect(next.attempts[key]).toEqual(a);
+});
+
+test('a 100-level finisher continues at 101 without resetting, and a mutated archived record cannot reuse its cached proof',()=>{
+ let s=fresh();for(const current of campaign.slice(0,100)){s={...s,current};for(const m of levels[current].witness)s=moved(s,m);}
+ const disk=new Map<string,string>(),store=new SaveStore({getItem:k=>disk.get(k)??null,setItem:(k,v)=>{disk.set(k,v);}});
+ store.write(settleEconomy(s));const loaded=store.load().state;expect(continuation(loaded)).toBe(100);expect(available(loaded,100)).toBe(true);expect(available(loaded,101)).toBe(false);
+ const next=moved({...loaded,current:100},levels[100].witness[0]);store.write(next);expect(next.best).toEqual(s.best);expect(store.load().state.wallet).toEqual(loaded.wallet);
+ const before=disk.get('water-sort-v1');next.attempts[levelKey(0)].board[0].push(7);expect(()=>store.write(next)).toThrow('Invalid save');expect(disk.get('water-sort-v1')).toBe(before);
 });

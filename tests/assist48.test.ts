@@ -1,3 +1,4 @@
+import {extensionRoute} from '../src/core/extension';
 import {test,expect} from 'vitest';
 import {levels,allLevels,fresh,attempt,seededRestart,levelFor,activeKey,goalFor,knowledgeFor,grantExtra,reshuffled,moved,undone,validSave,restarted,type Save} from '../src/core/session';
 import {extraCount,scoreMoves} from '../src/core/assist';
@@ -16,7 +17,7 @@ test('three numbered tubes are idempotent, cumulative on backup recovery, and su
  }
 });
 test('all cached original routes still win with three tubes; caps and forged counts are rejected',()=>{
- for(const l of allLevels.filter(l=>l.colors>2)){const i=levels.findIndex(v=>v.id===l.id),key=`${l.id}@${l.version}`;let s:Save={...fresh(),current:i,attempts:{[key]:{board:structuredClone(l.initial),history:[],extra:false}}};s=grantExtra(s,key,3);for(const m of (routes as Record<string,any[]>)[activeKey(s)+'+'])s=moved(s,m);expect(won(attempt(s).board,goalFor(s))).toBe(true);expect(validSave(s)).toBe(true);}
+ for(const l of allLevels.filter(l=>l.colors>2)){const i=levels.findIndex(v=>v.id===l.id),key=`${l.id}@${l.version}`;let s:Save={...fresh(),current:i,attempts:{[key]:{board:structuredClone(l.initial),history:[],extra:false}}};s=grantExtra(s,key,3);for(const m of ((routes as Record<string,any[]>)[activeKey(s)+'+']??extensionRoute(activeKey(s),true)!))s=moved(s,m);expect(won(attempt(s).board,goalFor(s))).toBe(true);expect(validSave(s)).toBe(true);}
  const s=grantExtra({...fresh(),current:2},`${levels[2].id}@${levels[2].version}`,3);for(const extras of [-1,0,1,4,2.5]){const bad=structuredClone(s);attempt(bad).extras=extras;expect(validSave(bad)).toBe(false);}
 });
 test('old hint stocks retain their full count; purchases, spends and failed storage are atomic',()=>{
