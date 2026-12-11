@@ -1,3 +1,4 @@
+import {playerDidMove} from './core/session';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
 import {revealStartup} from './platform/startup';
@@ -28,7 +29,7 @@ import { Sound } from './audio/sound';
 import { WaterScene } from './game/WaterScene';
 import { goalList, goalAt, isMini, iceIndex, iceOpen, moveFor, sealedTube, won, moves, type Move } from './core/rules';
 import { attempt, levels, moved, undone, seededRestart, startLatest, activeKey, levelByKey, levelFor, levelGoals, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
-import { SaveStore } from './platform/storage';
+import { SaveStore, NewerSave, UncertainSave } from './platform/storage';
 import {stars,targets} from './core/ratings';
 import {Rewarded,type Receipt} from './platform/rewarded';
 import {THEMES,themeFor} from './core/themes';
@@ -47,9 +48,9 @@ const dialog=$<HTMLDialogElement>('dialog'),content=$('dialog-content'),audio=ne
 const reward=new StarReward($('earned-stars'),[$('star-total'),$('home-star-total')],index=>{audio.collect(index);haptic('collect');});
 const coinReward=new CoinReward($('earned-coins'),$('wallet'),index=>{audio.collect(index);haptic('collect');});
 let pendingCoins=0,interstitialBusy=false;
-let pendingNext:{key:string;next:number|undefined;ready:boolean}|undefined;
+let pendingNext:{id:string;source:number;key:string;next:number|undefined;ready:boolean}|undefined;
 let pendingStars:{before:number;delta:number;earned:number;total:number}|undefined;
-const loaded=store.load();let state=settleEconomy(loaded.state),locked=loaded.corrupt||loaded.unavailable;
+const loaded=store.load();let state=settleEconomy(loaded.state),locked=loaded.corrupt||loaded.unavailable||!!loaded.future;
 audio.setEnabled(state.settings.sound);if(state.settings.sound)void audio.load();
 let recoveryNotice=loaded.recovered?'Откат к резервной копии':'';
 let homeHero:Awaited<ReturnType<typeof mountHomeHero>>;
@@ -103,7 +104,7 @@ const blockers=new Set<string>();
 const analytics=new Analytics();let activeSince:number|undefined,activeMs=0;
 function measureActive(){if(activeSince!==undefined){activeMs+=performance.now()-activeSince;activeSince=undefined;}}
 function syncActive(){measureActive();if(!atHome&&!blockers.size&&!document.hidden)activeSince=performance.now();}
-function track(name:EventName,extra:Partial<EventData>={},index=state.current){const a=attempt({...state,current:index});analytics.emit(name,{level:activeKey(state,index),stage:stageNumber(index),revision:state.revision,moves:playerMoves(a),extra:a.extra,active_ms:Math.round(activeMs+(activeSince===undefined?0:performance.now()-activeSince)),...extra});}
+function track(name:EventName,extra:Partial<EventData>={},index=state.current){const a=attempt({...state,current:index});analytics.emit(name,{attempt_id:activeKey(state,index)+':'+(a.startedAtRevision??'legacy'),level:activeKey(state,index),stage:stageNumber(index),revision:state.revision,moves:playerMoves(a),extra:a.extra,active_ms:Math.round(activeMs+(activeSince===undefined?0:performance.now()-activeSince)),...extra});}
 let atHome=true,rewardBusy=false,recoveringRewards=false;
 const rewarded=new Rewarded();let pendingReceipt:Receipt|undefined;
 const hasStarted=()=>Object.keys(state.attempts).length>0||state.completed.length>0;
@@ -143,7 +144,7 @@ function interrupt(){cancelStall();mixActive=false;cancelAnimationFrame(assistFr
 function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!scene.ready)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
 scene.onReady=()=>{paint();if(!completeEntry())syncLoop();};
 function block(reason:string,on:boolean){measureActive();if(on){blockers.add(reason);interrupt();}else blockers.delete(reason);audio.block([...blockers].some(x=>x!=='dialog'&&x!=='home'));paint();syncLoop();syncActive();if(!on){completePendingNext();completeEntry();checkPosition();}}
-function commit(next:Save){try{next=settleEconomy(next);store.write(next);state=next;recoveryNotice='';$('home-error').hidden=true;return true;}catch{track('save_error');paint();const error='Не удалось сохранить. Изменение не принято — попробуй ещё раз.';message(error,true);if(atHome&&!dialog.open){$('home-error').textContent=error;$('home-error').hidden=false;}if(dialog.open){const body=content.querySelector('.dialog-body');let note=body?.querySelector<HTMLElement>('[role=alert]');if(body&&!note){note=document.createElement('p');note.setAttribute('role','alert');body.prepend(note);}if(note)note.textContent=error;if(body)body.scrollTop=0;}return false;}}
+function commit(next:Save){try{next=settleEconomy(next);store.write(next);state=next;recoveryNotice='';$('home-error').hidden=true;return true;}catch(e){track('save_error');if(e instanceof NewerSave||e instanceof UncertainSave){locked=true;if(e instanceof NewerSave)showFuture();else showReadFailure();return false;}paint();const error='Не удалось сохранить. Изменение не принято — попробуй ещё раз.';message(error,true);if(atHome&&!dialog.open){$('home-error').textContent=error;$('home-error').hidden=false;}if(dialog.open){const body=content.querySelector('.dialog-body');let note=body?.querySelector<HTMLElement>('[role=alert]');if(body&&!note){note=document.createElement('p');note.setAttribute('role','alert');body.prepend(note);}if(note)note.textContent=error;if(body)body.scrollTop=0;}return false;}}
 const BOOST_UI={
  hint:{id:'hint',badge:'hint-count',pack:'3 подсказки хода',action:'Подсказать ход'},
  shuffle:{id:'shuffle',badge:'shuffle-count',pack:'3 перемешивания',action:'Перемешать'},
@@ -164,8 +165,10 @@ function paint(){
  $('coins').textContent=$('home-coins').textContent=String(state.wallet!.coins);
  const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2,ownedAdvice=state.wallet!.hintAdvice?.key===adviceKey(state);
  paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
- $<HTMLButtonElement>('wallet').disabled=$<HTMLButtonElement>('home-wallet').disabled=rewardBusy||recoveringRewards||interstitialBusy;
- const adsAllowed=!atHome&&!blockers.size&&stageNumber(state.current)>2&&!document.hidden;document.body.classList.toggle('with-banner',ads.native&&stageNumber(state.current)>2);ads.banner(adsAllowed);
+ $<HTMLButtonElement>('wallet').disabled=$<HTMLButtonElement>('home-wallet').disabled=rewardBusy||interstitialBusy;
+ const adsAllowed=!document.hidden&&![...blockers].some(b=>b!=='home'&&b!=='dialog');
+ document.body.classList.toggle('with-banner',ads.native);
+ ads.surface?.(theme.light&&!blockers.has('dialog'),theme.light);ads.banner(adsAllowed);
  $('star-capacity').textContent=`/ ${levels.length*3}`;
  $('hard-badge').hidden=!isHard(state.current);$('home-challenge').hidden=!isHard(state.current);$('home-play').classList.toggle('hard-level',isHard(state.current));
  scene.lockedExtra=false;scene.goal=goalFor(state);scene.slots=displaySlots(state);scene.setBoard(a.board);scene.symbols=state.settings.symbols;scene.light=theme.light;audio.setEnabled(state.settings.sound);
@@ -181,10 +184,10 @@ function paint(){
  $('objective').hidden=finished||!$('objective').textContent||!!$('status').textContent;
  $('star-target').hidden=false;($('star-target') as HTMLButtonElement).disabled=scene.busy;renderPotentialStars($('star-target'),stars(activeKey(state),scoreMoves(a)));
  $('earned-stars').hidden=!finished;const earned=stars(activeKey(state),scoreMoves(a));if(!finished||!$('earned-stars').classList.contains('revealing-stars'))renderResultStars($('earned-stars'),earned);$('earned-stars').setAttribute('aria-label',`${earned} из 3 звёзд`);
- const extra=$('extra-tube');extra.hidden=levelFor(state).colors<=2;(extra as HTMLButtonElement).disabled=mixActive||scene.arranging||scene.busy||rewardBusy||recoveringRewards||!offerExtra(state)||finished;
+ const extra=$('extra-tube');extra.hidden=levelFor(state).colors<=2;(extra as HTMLButtonElement).disabled=mixActive||scene.arranging||scene.busy||rewardBusy||!offerExtra(state)||finished;
  extra.title=extraCount(a)>=3?'Все 3 колбы уже добавлены':state.wallet!.tubes?'Добавить колбу':`Купить 3 колбы за ${ECONOMY.packPrice} монет`;
  paintBoost('tube',boostStock(state.wallet!,'tube'),{hidden:extraCount(a)>=3});paintBoost('shuffle',boostStock(state.wallet!,'shuffle'));
- $<HTMLButtonElement>('shuffle').disabled=mixActive||scene.arranging||scene.busy||rewardBusy||recoveringRewards||finished||!!assistWorker;
+ $<HTMLButtonElement>('shuffle').disabled=mixActive||scene.arranging||scene.busy||rewardBusy||finished||!!assistWorker;
  $('continue').hidden=!finished;
  const noticeKey=dead?stallKey():undefined;
  if(!scene.busy&&!blockers.size&&!atHome&&noticeKey!==signaledStall){
@@ -268,7 +271,7 @@ function switchLevel(index:number,reason='select'){
  measureActive();track('level_leave',{reason});interrupt();const selected={...state,current:index},existing=selected.attempts[activeKey(selected)];
  const unfinished=reason==='select'&&existing&&!won(existing.board,goalFor(selected));
  const n=unfinished?selected:startLatest(selected);
- if(commit(n)){activeMs=0;hintRoute.clear();activateGame(reason);if(reason==='next'&&!atHome)easeField(.42,160);}
+ if(commit(n)){activeMs=0;hintRoute.clear();activateGame(reason);if(reason==='next'&&!atHome)easeField(.42,160);return true;}return false;
 }
 function restart(){pendingNext=undefined;const n=seededRestart(state);if(commit(n)){track('level_restart');measureActive();activeMs=0;interrupt();hintRoute.clear();activateGame('restart');message(guidance());}}
 function drainQueue(){if(!queued)return;const q=queued;clearIntent();const m=moveFor(attempt(state).board,q.from,q.to,goalFor(state));if(m)accept(m,true);}
@@ -277,7 +280,8 @@ function accept(m:Move,acknowledged=false){
  cancelSearch();const before=attempt(state).board,beforeStars=totalStars(state),beforeRules=goalFor(state),beforeKnowledge=knowledgeFor(state);const first=!state.completed.includes(levelFor(state).id),next=moved(state,m);
  if(won(attempt(next).board,goalFor(next))&&!next.completed.includes(levels[next.current].id))next.completed.push(levels[next.current].id);
  const beforeCoins=state.wallet!.coins;
- if(!commit(next))return;
+ const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
+ if(firstMove)track('attempt_first_move');
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
  if(won(attempt(state).board,goalFor(state))){track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});if(first&&state.current===1&&state.completed.includes(levels[0].id))track('tutorial_complete');}
  hintRoute.accepted(before,m,beforeRules);checkPosition();clearIntent();lastMove=m;kind='pour';pendingReveal=(knowledgeFor(next)?.known.length??0)>(beforeKnowledge?.known.length??0);pendingIce=!iceOpen(beforeRules)&&iceOpen(goalFor(next))?iceIndex(goalFor(next))!:null;scene.iceHeld=pendingIce;newColor=!sealedTube(before,m.from,goalFor(state))&&sealedTube(attempt(next).board,m.to,goalFor(state));
@@ -303,7 +307,9 @@ scene.onTap=(i)=>{
  }
  scene.hintMove=null;scene.queuedMove=null;
  if(goalAt(goalFor(state),i)){scene.reject(i);audio.reject();haptic('ui');message('Цель принимает только свой цвет. Выбери обычную колбу.');return;}
- if(board[i].length){scene.selected=i;audio.tap();haptic();message(guidance());}
+ if(board[i].length){const key=activeKey(state),id=String(attempt(state).startedAtRevision??'legacy');
+  if(!playerDidMove(attempt(state))){try{const mark='water-select:'+key;if(localStorage.getItem(mark)!==id){localStorage.setItem(mark,id);track('attempt_first_select');}}catch{/* Optional measurement. */}}
+  scene.selected=i;audio.tap();haptic();message(guidance());}
  else{scene.selected=null;scene.reject(i);audio.reject();haptic('ui');message('Сначала выбери цветную колбу');}
 };
 scene.onPour=(remainingMs,fill,endFill)=>{if(lastMove&&kind==='pour')audio.pour(remainingMs,lastMove.amount,fill,endFill,isMini(goalFor(state),lastMove.from));};
@@ -350,23 +356,27 @@ $('continue').onclick=()=>{void continueAfterWin();};
 /** A dismissed SDK screen and a resumed WebView are independent events, in either order. */
 function completePendingNext(){
  const request=pendingNext;
- if(!request||!request.ready||interstitialBusy||rewardBusy||recoveringRewards||locked||atHome||document.hidden||blockers.size)return;
+ if(!request||!request.ready||interstitialBusy||rewardBusy||locked||atHome||document.hidden||blockers.size)return;
  if(activeKey(state)!==request.key||!won(attempt(state).board,goalFor(state))){pendingNext=undefined;return;}
  // Consume before navigation: duplicate lifecycle events must never advance a second level.
  pendingNext=undefined;
- if(request.next===undefined)menu();else switchLevel(request.next,'next');
+ const opened=request.next===undefined?(menu(),dialog.open):switchLevel(request.next,'next');
+ if(opened)track('next_open',{transition_id:request.id,source_stage:request.source,destination:request.next===undefined?'map':String(stageNumber(request.next))});
 }
 async function continueAfterWin(){
- if(pendingNext){completePendingNext();return;}
- if(interstitialBusy||rewardBusy||recoveringRewards||locked||blockers.size||!won(attempt(state).board,goalFor(state)))return;
+ const id=pendingNext?.id??crypto.randomUUID();
+ track('next_input',{transition_id:id});
+ const reason=pendingNext?'pending':interstitialBusy||rewardBusy?'ad':locked?'storage':blockers.size?'blocked':!won(attempt(state).board,goalFor(state))?'unfinished':'';
+ if(reason){track('next_decision',{transition_id:id,reason});if(pendingNext)completePendingNext();return;}
  const index=state.current,next=continuation(state),key=activeKey(state,index),now=Date.now();
  track('next_tap');
  const tutorialDone=levels.slice(0,2).every(l=>state.completed.includes(l.id));
  let after=state.wallet!.adAfter??0,attemptAfter=state.wallet!.adAttemptAfter??0;
- if(after>now+60000||attemptAfter>now+60000){const n=structuredClone(state);n.wallet!.adAfter=after=Math.min(after,now+60000);n.wallet!.adAttemptAfter=attemptAfter=Math.min(attemptAfter,now+60000);n.revision++;if(!commit(n))return;}
+ if(after>now+60000||attemptAfter>now+60000){const n=structuredClone(state);n.wallet!.adAfter=after=Math.min(after,now+60000);n.wallet!.adAttemptAfter=attemptAfter=Math.min(attemptAfter,now+60000);n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
  const showAd=ads.native&&stageNumber(index)>=5&&tutorialDone&&now>=after&&now>=attemptAfter;
- if(showAd){const n=structuredClone(state);n.wallet!.adAttemptAfter=now+60000;n.revision++;if(!commit(n))return;}
- const request={key,next,ready:!showAd};pendingNext=request;
+ if(showAd){const n=structuredClone(state);n.wallet!.adAttemptAfter=now+60000;n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
+ track('next_decision',{transition_id:id,reason:showAd?'show_ad':'direct'});
+ const request={id,source:stageNumber(index),key,next,ready:!showAd};pendingNext=request;
  if(showAd){
   interstitialBusy=true;block('interstitial',true);track('interstitial_request');
   try{const r=await ads.show();track('interstitial_result',{status:r.status},index);if(r.status==='shown'||r.status==='returned'){const n=structuredClone(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}}
@@ -401,17 +411,24 @@ function requestHint(){
  }catch{failed();}
 }
 $('hint').onclick=requestHint;
-async function applyReceipt(receipt:Receipt){
- if(receipt.level.startsWith('coins:')){const next=creditCoins(state,receipt.token,receipt.level);if(!next)return false;const fresh=next!==state;if(fresh&&!commit(next))return false;if(fresh)track('reward_granted',{reason:'coins',amount:ECONOMY.adCoins,balance:state.wallet!.coins});await rewarded.ack(receipt.token).catch(()=>{});return true;}
- const target=parseTubeTarget(receipt.level);if(!target){await rewarded.ack(receipt.token);return true;}
- const l=levelByKey(target.key),i=l?levels.findIndex(v=>v.id===l.id):-1;if(!l||i<0||l.colors<=2){await rewarded.ack(receipt.token);return true;}
+const ackInFlight=new Set<string>();
+function acknowledge(token:string){
+ if(ackInFlight.has(token))return;
+ ackInFlight.add(token);
+ void rewarded.ack(token).catch(()=>{}).finally(()=>ackInFlight.delete(token));
+}
+function applyReceipt(receipt:Receipt){
+ if(locked)return false;
+ if(receipt.level.startsWith('coins:')){const next=creditCoins(state,receipt.token,receipt.level);if(!next)return false;const fresh=next!==state;if(fresh&&!commit(next))return false;if(fresh)track('reward_granted',{reason:'coins',amount:ECONOMY.adCoins,balance:state.wallet!.coins});acknowledge(receipt.token);return true;}
+ const target=parseTubeTarget(receipt.level);if(!target){acknowledge(receipt.token);return true;}
+ const l=levelByKey(target.key),i=l?levels.findIndex(v=>v.id===l.id):-1;if(!l||i<0||l.colors<=2){acknowledge(receipt.token);return true;}
  const already=extraCount(state.attempts[target.key]??{extra:false})>=target.number;
  if(!already&&!commit(grantExtra(state,target.key,target.number)))return false;
  if(!already)track('reward_granted',{level:target.key},i);
- await rewarded.ack(receipt.token).catch(()=>{});return true;
+ acknowledge(receipt.token);return true;
 }
 function askExtra(){
- if(locked||scene.busy||scene.arranging||mixActive||rewardBusy||recoveringRewards||!offerExtra(state)||won(attempt(state).board,goalFor(state)))return;
+ if(locked||scene.busy||scene.arranging||mixActive||rewardBusy||!offerExtra(state)||won(attempt(state).board,goalFor(state)))return;
  if(!state.wallet!.tubes){offerPack('tube');return;}
  const before=scene.positions().map(r=>({...r})),spent=spendBoost(state,'tube');
  if(spent&&commit(grantExtra(spent,activeKey(state),extraCount(attempt(state))+1))){track('boost_spent',{reason:'tube',amount:1});finishTube(before);}
@@ -427,9 +444,12 @@ $('star-target').onclick=()=>{
  body.append(rules);
 };
 async function recoverRewards(){
- if(rewardBusy||recoveringRewards)return;recoveringRewards=true;try{const receipts=await rewarded.pending();if(!receipts.length)return;block('receipt-recovery',true);for(const r of receipts){if(!await applyReceipt(r)){pendingReceipt=r;break;}}}
- catch{/* Offline/native bridge unavailability never blocks playing. */}
- finally{recoveringRewards=false;block('receipt-recovery',false);}
+ if(locked||rewardBusy||recoveringRewards)return;
+ recoveringRewards=true;
+ try{const receipts=await rewarded.pending();const before=state;for(const r of receipts){if(!applyReceipt(r)){pendingReceipt=r;break;}}if(state!==before)paint();}
+ catch{/* The journal remains authoritative; the next foreground retries. */}
+ finally{recoveringRewards=false;}
+
 }
 
 function rescueOptions(){
@@ -502,10 +522,11 @@ reduced.addEventListener('change',()=>{fieldTransition?.cancel();interrupt();pai
 document.addEventListener('click',event=>{
  const button=event.target instanceof Element?event.target.closest('button'):null;
  if(!button||button.disabled)return;
+ if(rewardBusy&&event.isTrusted&&!document.hidden)void rewarded.reconcile?.();
  if(interstitialBusy&&event.isTrusted&&!document.hidden&&ads.returnFromInterstitial){
   // A real tap reached the game's controls again. Reconcile the original Next before
   // handling another action (e.g. opening settings); never replay the tap on the new level.
-  event.stopImmediatePropagation();event.preventDefault();void ads.returnFromInterstitial();return;
+  event.stopImmediatePropagation();event.preventDefault();if(button.id==='continue'&&pendingNext){track('next_input',{transition_id:pendingNext.id});track('next_decision',{transition_id:pendingNext.id,reason:'reconcile'});}void ads.returnFromInterstitial();return;
  }
  const origin=opener=button.getBoundingClientRect();uiClicks.add(event);
  setTimeout(()=>{if(opener===origin)opener=undefined;},0);
@@ -524,7 +545,7 @@ function syncField(){if(!game)return;const width=$('board').clientWidth,visible=
  scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
 }
 let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;interrupt();}paint();});observer.observe($('board'));
-function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground');block('native',!isActive);if(isActive){message(guidance());ads.prepare();}}
+function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground');block('native',!isActive);if(isActive){message(guidance());ads.prepare();void recoverRewards();}}
 if(Capacitor.isNativePlatform()){
  void App.addListener('appStateChange',({isActive})=>onNativeActivity(isActive));
  void App.addListener('backButton',()=>{if(dialog.open)dismissPanel();else if(!atHome)settings();else void App.exitApp();});
@@ -532,14 +553,14 @@ if(Capacitor.isNativePlatform()){
 function cancelAssist(){assistRequestId++;assistWorker?.terminate();assistWorker=undefined;clearTimeout(assistTimer);}
 function finishTube(before=scene.positions().map(r=>({...r}))){interrupt();hintRoute.clear();activateGame();scene.reflow(before);audio.land();haptic('land',true);paint();setTimeout(()=>paint(),500);}
 function buyBoost(kind:Boost){
- if(rewardBusy||recoveringRewards||interstitialBusy||locked)return;
+ if(rewardBusy||interstitialBusy||locked)return;
  if(state.wallet!.coins<ECONOMY.packPrice){coinShop('',kind);return;}
  const next=purchaseBoost(state,kind);if(next&&commit(next)){track('boost_purchase',{reason:kind,amount:ECONOMY.packPrice});close();paint();if(!reduced.matches)$(BOOST_UI[kind].badge).animate([
   {transform:'scale(.88)'},{transform:'scale(1.22)',offset:.48},{transform:'scale(1)'}
  ],{duration:250,easing:'ease-out'});}
 }
 function askShuffle(){
- if(scene.busy||scene.arranging||mixActive||rewardBusy||recoveringRewards||assistWorker||won(attempt(state).board,goalFor(state))||locked)return;
+ if(scene.busy||scene.arranging||mixActive||rewardBusy||assistWorker||won(attempt(state).board,goalFor(state))||locked)return;
  if(!boostStock(state.wallet!,'shuffle')){offerPack('shuffle');return;}
  beginShuffle();
 }
@@ -573,11 +594,14 @@ $('board').addEventListener('pointerdown',e=>{if(e.target===$('board'))scene.onT
 block('home',true);message(guidance());
 if(loaded.recovered){track('save_recovered');message(guidance());}
 function startupIssue(){
+ if(loaded.future){showFuture();return;}
  if(locked&&loaded.unavailable){showReadFailure();return;}
  if(loaded.corrupt)showCorrupt();
 }
+function showFuture(){modal('Нужно обновить игру','Это сохранение создано в более новой версии. Обнови игру, чтобы продолжить. Прогресс сохранён.',[]);}
 function showReadFailure(){modal('Прогресс недоступен','Не удалось прочитать сохранение. Прогресс не изменён. Проверь доступ к хранилищу и попробуй ещё раз.',[{label:'Повторить чтение',primary:true,action:()=>{
  const retry=store.load();
+ if(retry.future){locked=true;showFuture();return;}
  if(retry.unavailable){showReadFailure();return;}
  state=settleEconomy(retry.state);locked=retry.corrupt;recoveryNotice=retry.recovered?'Откат к резервной копии':'';
  if(retry.corrupt){showCorrupt();return;}
@@ -629,7 +653,7 @@ function coinShop(notice='',kind?:Boost){
 }
 $('wallet').onclick=()=>coinShop();$('home-wallet').onclick=()=>coinShop();
 async function watchForCoins(kind?:Boost){
- if(rewardBusy||recoveringRewards||interstitialBusy||locked)return;
+ if(rewardBusy||interstitialBusy||locked)return;
  rewardBusy=true;block('reward',true);
  const footer=content.querySelector('.dialog-actions'),cta=footer?.querySelector<HTMLButtonElement>('button');
  if(cta){cta.disabled=true;cta.textContent=pendingReceipt?'Сохраняем награду…':'Загружаем рекламу…';cta.setAttribute('aria-busy','true');}
@@ -641,9 +665,10 @@ async function watchForCoins(kind?:Boost){
   if(!state.wallet!.adOrder){const n=structuredClone(state);n.wallet!.adOrder=`coins:${crypto.randomUUID()}`;n.revision++;if(!commit(n)){notice='Не удалось сохранить предложение. Реклама не запущена.';return;}}
   const order=state.wallet!.adOrder!;track('reward_request',{reason:'coins'});const r=await rewarded.request(order);cooldown=r.wasShown===true||r.status==='rewarded';track('reward_result',{reason:'coins',status:r.status});
   if(r.status==='rewarded'&&r.receipt?.level===order){pendingReceipt=r.receipt;if(await applyReceipt(pendingReceipt)){pendingReceipt=undefined;credited=true;notice=`+${ECONOMY.adCoins} монет начислено.`;}else notice='Награда получена и ожидает сохранения. Повторный просмотр не нужен.';}
+  else if(r.status==='journal_pending')notice='Награда ожидает сохранения. Повторный просмотр не нужен.';
   else if(r.status==='closed')notice='Просмотр не завершён. Монеты не начислены.';
  }catch{/* Persisted offers and native receipts remain available for retry/recovery. */}
- finally{rewardBusy=false;if(cooldown)postRewardCooldown();block('reward',false);if(credited&&kind&&state.wallet!.coins>=ECONOMY.packPrice)offerPack(kind,true);else coinShop(notice,kind);}
+ finally{rewardBusy=false;if(cooldown&&!locked)postRewardCooldown();block('reward',false);if(locked){/* The storage recovery dialog owns the screen. */}else if(credited&&kind&&state.wallet!.coins>=ECONOMY.packPrice)offerPack(kind,true);else coinShop(notice,kind);}
 }
 
 // Reveal only after synchronous startup has bound controls and restored the theme.

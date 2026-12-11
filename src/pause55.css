@@ -84,3 +84,13 @@ body .game-pause .pause-resume{position:relative;isolation:isolate}
 }
 
 .banner-diagnostics{margin-top:12px;color:var(--sheet-muted);font-size:12px}.banner-diagnostics summary{padding:8px 0;cursor:pointer}.banner-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
+
+/* One viewport-affixed native slot. The field keeps its grid row; sheets and
+   home use the same exclusion boundary, including native-only system insets. */
+#banner-slot{display:none}
+body.with-banner{--ad-row:var(--banner-height,60px);--ad-bottom:max(var(--safe-bottom),var(--banner-safe-bottom,0px))}
+body.with-banner #banner-slot{display:block;position:fixed;left:max(12px,var(--safe-left),var(--banner-safe-left,0px));right:max(12px,var(--safe-right),var(--banner-safe-right,0px));bottom:var(--ad-bottom);height:var(--ad-row)}
+body.with-banner #home{bottom:calc(var(--ad-row) + var(--ad-bottom));padding-bottom:16px}
+body.with-banner dialog{--dialog-space:calc(100dvh - var(--safe-top) - var(--ad-bottom) - var(--ad-row) - 24px);bottom:calc(var(--ad-bottom) + var(--ad-row) + 12px)}
+body.with-banner dialog::backdrop{bottom:calc(var(--ad-bottom) + var(--ad-row))}
+@media(max-height:430px){body.with-banner{--ad-row:var(--banner-height,50px)}}

@@ -59,3 +59,9 @@ for(const control of ['continue','settings'])test(`real tap on ${control} reconc
  expect(await page.evaluate(()=>(window as any).events43.filter((e:any)=>['next_tap','next_foreground','interstitial_result'].includes(e.name)||e.name==='level_start'&&e.data.reason==='next').map((e:any)=>[e.name,e.data.stage,e.data.status??'']))).toEqual([['next_tap',5,''],['next_foreground',5,''],['interstitial_result',5,'returned'],['level_start',6,'']]);
  await page.locator('#settings').click();await expect(page.locator('dialog')).toBeVisible();
 });
+
+test('Next input, decision and committed destination share one transition ID',async({page})=>{
+ await open(page);await page.locator('#continue').click();await page.evaluate(()=>(window as any).dismiss43());await expect(page.locator('#level-title')).toHaveText('Уровень 6');
+ const records=await page.evaluate(()=>(window as any).events43.filter((e:any)=>['next_input','next_decision','next_open'].includes(e.name)));
+ expect(records.map((e:any)=>e.name)).toEqual(['next_input','next_decision','next_open']);expect(new Set(records.map((e:any)=>e.data.transition_id)).size).toBe(1);expect(records[2].data).toMatchObject({source_stage:5,destination:'6',stage:6});
+});

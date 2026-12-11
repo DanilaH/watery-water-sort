@@ -50,3 +50,10 @@ for(const sound of [true,false])test(`audio hardware failure leaves moves and se
  await reloadGame(page);await points(page);await expect(page.locator('#moves')).toHaveText('Ходов: 1');expect(errors).toEqual([]);
  if(!sound)expect(await page.evaluate(()=>(window as any).audioAttempts)).toBe(0);
 });
+
+test('newer primary with a valid backup survives launch, Escape and reload byte for byte',async({page})=>{
+ const values=[JSON.stringify({...fresh(),schema:7}),JSON.stringify(fresh())];
+ await page.addInitScript(([primary,backup])=>{if(sessionStorage.future61)return;sessionStorage.future61='1';localStorage.setItem('water-sort-v1',primary);localStorage.setItem('water-sort-v1-backup',backup);},values);
+ await page.goto('/');for(let i=0;i<2;i++){await expect(page.getByRole('heading',{name:'Нужно обновить игру'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.locator('dialog')).toBeVisible();
+ expect(await page.evaluate(()=>['water-sort-v1','water-sort-v1-backup'].map(k=>localStorage.getItem(k)))).toEqual(values);if(!i)await page.reload();}
+});

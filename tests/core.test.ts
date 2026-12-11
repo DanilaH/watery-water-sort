@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { apply, moveFor, moves, reverse, validBoard, won, type Board, capacityAt, transition } from '../src/core/rules';
 import { solve } from '../src/core/solver';
 import { levels, fresh, moved, undone, restarted, expanded, validSave, attempt, levelKey, levelGoals } from '../src/core/session';
-import { SaveStore } from '../src/platform/storage';
+import {SaveStore,UncertainSave} from '../src/platform/storage';
 import { area, clip, surface, layout, goalLayout, miniLayout, bounds, planPour, pourPose, vesselPolygon, LIQUID_FILL, pourTransfer, pourTiming, pourFrame } from '../src/game/geometry';
 describe('rules',()=>{
  it('pours only the contiguous group or available space',()=>{
@@ -137,4 +137,11 @@ describe('material pouring rhythm',()=>{
   expect(pourTransfer(.25)).toBe(0);expect(pourTransfer(.73)).toBe(1);
   expect(pourTransfer(.251)).toBeLessThan(.00002);expect(1-pourTransfer(.729)).toBeLessThan(.00002);
  });
+});
+
+it('write resolves an exception after publication and fails closed on an ambiguous readback',()=>{
+ const n=fresh(),rows=new Map<string,string>();let ambiguous=false;
+ const store=new SaveStore({getItem:k=>rows.get(k)??null,setItem:(k,v)=>{rows.set(k,ambiguous?'unrelated':v);throw Error('interrupted');}});
+ expect(()=>store.write(n)).not.toThrow();
+ rows.clear();ambiguous=true;expect(()=>store.write(n)).toThrow(UncertainSave);
 });

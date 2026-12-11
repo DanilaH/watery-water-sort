@@ -11,7 +11,7 @@ S={
 'android/app/Activity.java':'''package android.app; public class Activity extends android.content.Context { public boolean focused=true;public boolean hasWindowFocus(){return focused;}public void runOnUiThread(Runnable r){r.run();} public <T extends android.view.View>T findViewById(int id){return null;} }''',
 'android/R.java':'''package android; public class R { public static class id {public static int content=1;} }''',
 'android/os/Looper.java':'''package android.os; public class Looper { public static Looper getMainLooper(){return new Looper();} }''',
-'android/os/Handler.java':'''package android.os; public class Handler {public Handler(Looper l){} public void postDelayed(Runnable r,long t){} public void removeCallbacksAndMessages(Object o){} }''',
+'android/os/Handler.java':'''package android.os; public class Handler {public Handler(Looper l){} public static Runnable trustTimer;public void postDelayed(Runnable r,long t){if(t==1800)trustTimer=r;} public void removeCallbacksAndMessages(Object o){} }''',
 'android/graphics/Rect.java':'''package android.graphics; public class Rect {}''',
 'android/view/Gravity.java':'''package android.view; public class Gravity { public static final int TOP=1,LEFT=2; }''',
 'android/view/View.java':'''package android.view; public class View { public static final int VISIBLE=0,INVISIBLE=4; public void setVisibility(int v){} public int getWidth(){return 390;} public int getHeight(){return 844;} public void getLocationOnScreen(int[] a){} public View getRootView(){return this;} public int getPaddingLeft(){return 0;} public int getPaddingTop(){return 0;} public Object getParent(){return null;} }''',
@@ -73,6 +73,11 @@ if '--baseline' not in sys.argv:
   f.plugin.getActivity().focused=false;f.plugin.handleOnResume();f.plugin.returnFromInterstitial(new PluginCall());check(f.call.resolutions==0,"SDK still focused");
   f.plugin.getActivity().focused=true;f.plugin.returnFromInterstitial(new PluginCall());
   f.events.onAdDismissed();f.plugin.returnFromInterstitial(new PluginCall());f.done("returned");passed++;}
+  {Fixture f=new Fixture();android.os.Handler.trustTimer.run();f.plugin.getActivity().focused=false;
+   f.plugin.returnFromInterstitial(new PluginCall());check(f.call.resolutions==0,"timer cannot release external window");
+   f.plugin.getActivity().focused=true;f.plugin.returnFromInterstitial(new PluginCall());f.done("failed");passed++;}
+  {Fixture f=new Fixture();f.events.onAdShown();android.os.Handler.trustTimer.run();check(f.call.resolutions==0,"timer cannot dismiss an ad");
+   f.plugin.returnFromInterstitial(new PluginCall());f.done("returned");passed++;}
  ''')
 BASELINE_SHA256='894b7128a2d0c8f628dd205ec159472ea279364a7b0e34ad745d78af6ea863fb' # released 0.44 / 85c7ce6
 baseline='--baseline' in sys.argv

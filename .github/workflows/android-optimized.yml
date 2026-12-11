@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # Validate the optimized APK through platform views without retaining test-only app methods.
-    paths: ['.github/workflows/android-optimized.yml']
+    paths: ['src/**', 'public/**', 'android/**', 'index.html', 'package*.json', 'vite.config.*', 'capacitor.config.*', 'tools/release-device-smoke.py', '.github/workflows/android-optimized.yml']
 permissions:
   contents: read
 
@@ -25,6 +25,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run android:sync
+      - run: node tools/build-android-profile.mjs
       - name: Build signed release APK
         working-directory: android
         env:
@@ -54,7 +55,11 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           test -x "$apksigner"
-          "$apksigner" verify --print-certs "$apk"
+          "$apksigner" verify --print-certs "$apk" | tee ../candidate-signer.txt
+      - name: Identify signed candidate
+        run: |
+          git rev-parse HEAD > candidate-commit.txt
+          sha256sum android/app/build/outputs/apk/release/app-release.apk > candidate-apk.sha256
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -81,6 +86,9 @@ jobs:
         with:
           name: perelevy-optimized-validation
           path: |
+            candidate-signer.txt
+            candidate-commit.txt
+            candidate-apk.sha256
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/mapping/release/
             android/app/build/test-results/testReleaseUnitTest/

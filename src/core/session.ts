@@ -18,7 +18,7 @@ export function levelFor(s:Pick<Save,'current'|'attempts'>,index=s.current):Leve
 export const activeKey=(s:Pick<Save,'current'|'attempts'>,index=s.current)=>{const l=levelFor(s,index);return `${l.id}@${l.version}`;};
 export const levelGoals=(l:Level,thawed=false):Goals|undefined=>l.mini===undefined&&l.ice===undefined?l.goals??l.goal:{goals:goalList(l.goals??l.goal),...(l.mini!==undefined?{mini:l.mini}:{}),...(l.ice!==undefined?{ice:l.ice,thawed}:{})};
 export const goalFor=(s:Pick<Save,'current'|'attempts'>)=>levelGoals(levelFor(s),attempt(s).thawed===true);
-export type Attempt = { board: Board; history: Move[]; extra: boolean; extras?:number;shuffles?:Shuffle[]; setup?:number; thawed?:boolean;known?:number[] };
+export type Attempt = { startedAtRevision?:number; madeMove?:boolean; board: Board; history: Move[]; extra: boolean; extras?:number;shuffles?:Shuffle[]; setup?:number; thawed?:boolean;known?:number[] };
 export type Settings = { sound: boolean; fast: boolean; symbols: boolean; light: boolean; haptics?: boolean; theme?:ThemeId };
 export type Best = {history:Move[];extra:boolean;extras?:number;shuffles?:Shuffle[];setup?:number};
 export type Save = { wallet?:Wallet; best?:Record<string,Best>; schema: 1; campaignVersion?:1; unlocked?:string[]; artVersion?: number; current: number; revision: number; completed: string[]; attempts: Record<string,Attempt>; settings: Settings };
@@ -48,6 +48,7 @@ export function validSave(value: unknown): value is Save {
     if(!s.attempts || typeof s.attempts!=='object')return false;
     for(const [key,a] of Object.entries(s.attempts)) {
       const l=levelByKey(key); if(!l || !validBoard(a.board,levelGoals(l,a.thawed===true)) || typeof a.extra!=='boolean' || !Array.isArray(a.history))return false;
+      if(a.startedAtRevision!==undefined&&(!Number.isSafeInteger(a.startedAtRevision)||a.startedAtRevision<0)||a.madeMove!==undefined&&typeof a.madeMove!=='boolean')return false;
       if(a.thawed!==undefined&&(typeof a.thawed!=='boolean'||l.ice===undefined))return false;
       if(!validExtras(a)||!validSetup(l,a))return false;
       const expected=replay(l,a.history,extraCount(a),a.shuffles);
@@ -63,19 +64,20 @@ export function validSave(value: unknown): value is Save {
     return true;
   }catch{return false;}
 }
-export function moved(s:Save,m:Move):Save {const n=structuredClone(s), a=attempt(n); const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
+export function moved(s:Save,m:Move):Save {const n=structuredClone(s), a=attempt(n);a.madeMove=true; const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
  if(won(a.board,goalFor(n))){if(!n.completed.includes(levelFor(n).id))n.completed.push(levelFor(n).id);const key=activeKey(n);n.best??={};if(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a))n.best[key]={history:structuredClone(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:structuredClone(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};}
  return n;}
+export const playerDidMove=(a:Attempt)=>a.madeMove===true||a.history.length>(a.setup??0);
 export function undone(s:Save):Save {
  const n=structuredClone(s),a=attempt(n),events=structuredClone(a.shuffles??[]),last=events.at(-1);
  if(last?.at===a.history.length)events.pop();else if(a.history.length>(a.setup??0))a.history.pop();else return s;
  const result={...replay(levelFor(n),a.history,extraCount(a),events),...(a.setup!==undefined?{setup:a.setup}:{})};
  if(levelFor(n).hidden)result.known=[...new Set([...(a.known??[]),...(result.known??[])])].sort((a,b)=>a-b);
- n.attempts[activeKey(n)]=result;n.revision++;return n;
+ result.startedAtRevision=a.startedAtRevision;result.madeMove=a.madeMove??playerDidMove(a);n.attempts[activeKey(n)]=result;n.revision++;return n;
 }
 export function restarted(s:Save):Save {
  const n=structuredClone(s),old=attempt(n),count=extraCount(old),board=clone(levelFor(n).initial);for(let i=0;i<count;i++)board.push([]);
- n.attempts[activeKey(n)]={board,history:[],...extraFields(count),...(levelFor(n).hidden?{known:[...(old.known??[])]}:{})};n.revision++;return n;
+ n.attempts[activeKey(n)]={startedAtRevision:n.revision+1,board,history:[],...extraFields(count),...(levelFor(n).hidden?{known:[...(old.known??[])]}:{})};n.revision++;return n;
 }
 /** Legacy API remains an idempotent first entitlement for old receipts. */
 export function expanded(s:Save):Save {if(attempt(s).extra)return s;const n=structuredClone(s),a=attempt(n);a.extra=true;a.board.push([]);n.attempts[activeKey(n)]=a;n.revision++;return n;}
@@ -92,7 +94,7 @@ export function reshuffled(s:Save,event:Shuffle):Save{
  const n=structuredClone(s),a=attempt(n);if(event.at!==a.history.length||(a.shuffles?.length??0)>=64)throw Error('Stale shuffle');
  const result=replay(levelFor(n),a.history,extraCount(a),[...(a.shuffles??[]),event]);
  result.setup=a.setup;if(levelFor(n).hidden)result.known=[...new Set([...(a.known??[]),...(result.known??[])])].sort((a,b)=>a-b);
- n.attempts[activeKey(n)]=result;n.revision++;return n;
+ result.startedAtRevision=a.startedAtRevision;result.madeMove=a.madeMove??playerDidMove(a);n.attempts[activeKey(n)]=result;n.revision++;return n;
 }
 
 /** Recover only provable previous results; completion without a retained path earns no invented record. */
@@ -107,7 +109,7 @@ export const knowledgeFor=(s:Pick<Save,'current'|'attempts'>)=>knowledgeView(lev
 /** Used for a new UI attempt only. Existing attempts are resumed byte-for-byte. */
 export function seededRestart(s:Save):Save{
  const n=restarted(s),prefix=goalStart(levelFor(n));
- if(prefix.length){const a=attempt(n),result=replay(levelFor(n),prefix,extraCount(a));result.setup=prefix.length;
+ if(prefix.length){const a=attempt(n),result=replay(levelFor(n),prefix,extraCount(a));result.setup=prefix.length;result.startedAtRevision=a.startedAtRevision;
  if(levelFor(n).hidden)result.known=[...new Set([...(a.known??[]),...(result.known??[])])].sort((a,b)=>a-b);
  n.attempts[activeKey(n)]=result;}
  return n;

@@ -108,6 +108,18 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             MainActivity fresh = launch();
             waitFor(fresh, "document.body && !document.body.hasAttribute('data-booting') && document.querySelector('#home-play')?.textContent === 'Продолжить'");
             assertEquals(saved, js(fresh, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
+            // This asset exists only in the optimized validation test APK.
+            if (java.util.Arrays.asList(getContext().getAssets().list("qa61")).contains("profile.js")) {
+                try (java.io.InputStream asset=getContext().getAssets().open("qa61/profile.js")) {
+                    String script=new String(asset.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    js(fresh,script+";WaterProfile61.profile().then(p=>window.__saveProfile=p);void 0");
+                    waitFor(fresh,"window.__saveProfile");
+                    String data=js(fresh,"window.__saveProfile");
+                    File file=new File(getTargetContext().getExternalFilesDir(null),"release-smoke/save-profile.json");
+                    try(FileOutputStream out=new FileOutputStream(file)){out.write(data.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+                    assertTrue(data, "true".equals(js(fresh,"__saveProfile.errors.length===0 && __saveProfile.samples.length===3")));
+                }
+            }
             runOnMainSync(fresh::finish);
         } finally { runOnMainSync(activity::finish); }
     }
