@@ -1,3 +1,4 @@
+import {extensionRoute} from './extension';
 import seededRoutes from './goalStartRoutes.json' with {type:'json'};
 import {goalStart} from './goalStart';
 import routes from './optimalRoutes.json' with {type:'json'};
@@ -9,7 +10,7 @@ const stateKey=(b:Board,g?:Goals)=>JSON.stringify([b.filter((_,i)=>goalList(g).s
 const lower=(b:Board)=>{const colors=new Set<number>();let runs=0;for(const t of b)for(let i=0;i<t.length;i++){colors.add(t[i]);if(i===0||t[i-1]!==t[i])runs++;}return runs-colors.size;};
 /** Offline independently proven paths are reused only on exactly matching boards/rules. */
 export function solveHint(board:Board,goal:Goals|undefined,level?:string,extra:boolean|number=false,maxMs=750):Result{
- const l=level?levelByKey(level):undefined,seed=(routes as Record<string,Move[]>)[(level??'')+(extra?'+':'')];
+ const l=level?levelByKey(level):undefined,seed=(routes as Record<string,Move[]>)[(level??'')+(extra?'+':'')]??extensionRoute(level??'',!!extra);
  const seeded=(seededRoutes as Record<string,Move[]>)[(level??'')+(extra?'+':'')];
  for(const candidate of [seed, l&&seeded?[...goalStart(l),...seeded]:undefined])if(l&&candidate){const seed=candidate;let current={board:[...l.initial,...Array.from({length:Number(extra)},()=>[] as number[])],rules:levelGoals(l)};for(let i=0;i<=seed.length;i++){if(signature(board,goal)===signature(current.board,current.rules))return {status:'FOUND',path:seed.slice(i).map(m=>({...m})),nodes:0};if(i<seed.length)current=transition(current.board,seed[i],current.rules);}}
  const start=performance.now(),fallback=solve(board,200000,Math.min(100,maxMs/4),goal);if(fallback.status==='UNSOLVABLE')return fallback;

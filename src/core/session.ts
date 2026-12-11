@@ -1,6 +1,7 @@
 import {extraCount,extraFields,validExtras,scoreMoves,type Shuffle} from './assist';
 import {goalStart} from './goalStart';
 import {emptyWallet,validWallet,type Wallet} from './economy';
+import {archivedExtensions,extensions} from './extension';
 import levelData from './levels.json' with {type:'json'};
 import previousData from './levels-v47.json' with {type:'json'};
 import legacyData from './levels-v1.json' with {type:'json'};
@@ -8,9 +9,10 @@ import { clone, validBoard, won, type Board, type Move, type Goal, goalList, typ
 import {walk,validKnowledge,knowledgeView} from './knowledge';
 import {isTheme,type ThemeId} from './themes';
 export type Level={id:string;version:number;colors:number;seed:number;initial:Board;witness:Move[];goal?:Goal;goals?:Goal[];mini?:number;ice?:number;hidden?:{index:number;layers:number[]}[]};
-export const levels=levelData as Level[];
+export const levels:Level[]=[...levelData as Level[],...extensions];
 /** Historical boards remain replayable; newest content is used only for a genuinely new attempt. */
-const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...levels].map(l=>[`${l.id}@${l.version}`,l]));
+export const knownLevelId=(id:string)=>revisions.has(id);
+const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...archivedExtensions,...levels].map(l=>[`${l.id}@${l.version}`,l]));
 export const allLevels=[...byKey.values()];
 const revisions=new Map<string,Level[]>();
 for(const l of allLevels){const group=revisions.get(l.id)??[];group.push(l);revisions.set(l.id,group);}
@@ -39,38 +41,45 @@ function validSetup(l:Level,a:{history:Move[];setup?:number;shuffles?:Shuffle[]}
  if(a.shuffles?.some(e=>e.at<(a.setup??0)))return false;
  if(a.setup===undefined)return true;const prefix=goalStart(l);return prefix.length>0&&a.setup===prefix.length&&a.history.length>=prefix.length&&prefix.every((m,i)=>{const actual=a.history[i];return actual&&actual.from===m.from&&actual.to===m.to&&actual.amount===m.amount&&actual.color===m.color;});
 }
-export function validSave(value: unknown): value is Save {
+// SaveStore supplies a cache only for data parsed from JSON. Cache individual
+// replay proofs by the exact serialized record and its level/version, never by revision.
+export type ReplayCache={attempts:Map<string,string>;best:Map<string,string>};
+export function validSave(value: unknown,cache?:ReplayCache): value is Save {
   try {
     const s=value as Save;
     if(s.wallet!==undefined&&!validWallet(s.wallet))return false;
     if(s.schema!==1 || !Number.isInteger(s.current) || s.current<0 || s.current>=levels.length || !Number.isSafeInteger(s.revision) || s.revision<0) return false;
     if(s.campaignVersion!==undefined&&s.campaignVersion!==1)return false;
-    if(s.unlocked!==undefined&&(!Array.isArray(s.unlocked)||new Set(s.unlocked).size!==s.unlocked.length||!s.unlocked.every(id=>levels.some(l=>l.id===id))))return false;
-    if(!Array.isArray(s.completed) || !s.completed.every(id=>levels.some(l=>l.id===id)))return false;
+    if(s.unlocked!==undefined&&(!Array.isArray(s.unlocked)||new Set(s.unlocked).size!==s.unlocked.length||!s.unlocked.every(id=>knownLevelId(id))))return false;
+    if(!Array.isArray(s.completed) || !s.completed.every(id=>knownLevelId(id)))return false;
     if(s.settings?.haptics!==undefined&&typeof s.settings.haptics!=='boolean')return false;
     if(s.settings?.theme!==undefined&&!isTheme(s.settings.theme))return false;
     if(!s.settings || !['sound','fast','symbols','light'].every(k=>typeof s.settings[k as keyof Settings]==='boolean'))return false;
     if(!s.attempts || typeof s.attempts!=='object')return false;
     for(const [key,a] of Object.entries(s.attempts)) {
+      const bytes=cache&&JSON.stringify(a);if(bytes!==undefined&&cache!.attempts.get(key)===bytes)continue;
       const l=levelByKey(key); if(!l || !validBoard(a.board,levelGoals(l,a.thawed===true)) || typeof a.extra!=='boolean' || !Array.isArray(a.history))return false;
       if(a.startedAtRevision!==undefined&&(!Number.isSafeInteger(a.startedAtRevision)||a.startedAtRevision<0)||a.madeMove!==undefined&&typeof a.madeMove!=='boolean')return false;
       if(a.thawed!==undefined&&(typeof a.thawed!=='boolean'||l.ice===undefined))return false;
       if(!validExtras(a)||!validSetup(l,a))return false;
       const expected=replay(l,a.history,extraCount(a),a.shuffles);
       if(JSON.stringify(expected.board)!==JSON.stringify(a.board)||!!expected.thawed!==!!a.thawed||!validKnowledge(l,a.known,expected.known??[]))return false;
+      if(bytes!==undefined)cache!.attempts.set(key,bytes);
     }
     if(s.best!==undefined){
       if(!s.best||typeof s.best!=='object'||Array.isArray(s.best))return false;
       for(const [key,r]of Object.entries(s.best)){
+        const bytes=cache&&JSON.stringify(r);if(bytes!==undefined&&cache!.best.get(key)===bytes)continue;
         const l=levelByKey(key);if(!l||!r||typeof r.extra!=='boolean'||!Array.isArray(r.history))return false;
         if(!validExtras(r)||!validSetup(l,r))return false;const result=replay(l,r.history,extraCount(r),r.shuffles);if(!won(result.board,levelGoals(l,result.thawed)))return false;
+        if(bytes!==undefined)cache!.best.set(key,bytes);
       }
     }
     return true;
   }catch{return false;}
 }
-export function moved(s:Save,m:Move):Save {const n=structuredClone(s), a=attempt(n);a.madeMove=true; const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
- if(won(a.board,goalFor(n))){if(!n.completed.includes(levelFor(n).id))n.completed.push(levelFor(n).id);const key=activeKey(n);n.best??={};if(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a))n.best[key]={history:structuredClone(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:structuredClone(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};}
+export function moved(s:Save,m:Move):Save {const key=activeKey(s),a=structuredClone(attempt(s)),n={...s,attempts:{...s.attempts,[key]:a}};a.madeMove=true; const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
+ if(won(a.board,goalFor(n))){if(!n.completed.includes(levelFor(n).id))n.completed=[...n.completed,levelFor(n).id];const key=activeKey(n);if(!n.best?.[key]||scoreMoves(n.best[key])>scoreMoves(a))n.best={...n.best,[key]:{history:structuredClone(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:structuredClone(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})}};}
  return n;}
 export const playerDidMove=(a:Attempt)=>a.madeMove===true||a.history.length>(a.setup??0);
 export function undone(s:Save):Save {
@@ -81,7 +90,7 @@ export function undone(s:Save):Save {
  result.startedAtRevision=a.startedAtRevision;result.madeMove=a.madeMove??playerDidMove(a);n.attempts[activeKey(n)]=result;n.revision++;return n;
 }
 export function restarted(s:Save):Save {
- const n=structuredClone(s),old=attempt(n),count=extraCount(old),board=clone(levelFor(n).initial);for(let i=0;i<count;i++)board.push([]);
+ const n={...s,attempts:{...s.attempts}},old=attempt(n),count=extraCount(old),board=clone(levelFor(n).initial);for(let i=0;i<count;i++)board.push([]);
  n.attempts[activeKey(n)]={startedAtRevision:n.revision+1,board,history:[],...extraFields(count),...(levelFor(n).hidden?{known:[...(old.known??[])]}:{})};n.revision++;return n;
 }
 /** Legacy API remains an idempotent first entitlement for old receipts. */

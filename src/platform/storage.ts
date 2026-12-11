@@ -16,6 +16,7 @@ export class UncertainSave extends Error {}
 export class NewerSave extends Error {}
 export class SaveStore {
   // Only exact bytes known to have passed validation, never a revision-only cache.
+  private readonly replayCache={attempts:new Map<string,string>(),best:new Map<string,string>()};
   private lastPrimary:string|null=null;
   private lastBackup:string|null=null;
   constructor(private source: StorageLike | (()=>StorageLike)) {}
@@ -27,7 +28,7 @@ export class SaveStore {
     const slots=[decode(raw),decode(backup)];
     if(slots.some(future))return {...failure,future:true};
     for(const [index,state] of slots.entries()){
-      if(!validSave(state))continue;
+      if(!validSave(state,this.replayCache))continue;
       if(index===0)this.lastPrimary=raw;
       if(state.artVersion===undefined){state.artVersion=4;state.settings.light=false;}
       return {state:settleEconomy(migrateBest(migrateCampaign(state))),recovered:index===1,corrupt:false,unavailable:false};
@@ -35,15 +36,14 @@ export class SaveStore {
     return {...failure,corrupt:raw!==null||backup!==null};
   }
   write(s:Save) {
-    if(!validSave(s))throw new Error('Invalid save');
+    const bytes=JSON.stringify(s);if(!validSave(decode(bytes),this.replayCache))throw new Error('Invalid save');
     const storage=this.storage,previous=storage.getItem(PRIMARY),backup=storage.getItem(BACKUP);
     const known=previous!==null&&previous===this.lastPrimary;
     const old=known?null:decode(previous);
     if(future(old)||(backup!==this.lastBackup&&future(decode(backup))))throw new NewerSave();
-    if(previous!==null&&(known||validSave(old))){
+    if(previous!==null&&(known||validSave(old,this.replayCache))){
       storage.setItem(BACKUP,previous);this.lastBackup=previous;
     }
-    const bytes=JSON.stringify(s);
     try{storage.setItem(PRIMARY,bytes);}catch(error){
       let actual;try{actual=storage.getItem(PRIMARY);}catch{throw new UncertainSave();}
       if(actual!==bytes){if(actual===previous)throw error;throw new UncertainSave();}
