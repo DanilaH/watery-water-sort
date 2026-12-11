@@ -1,5 +1,7 @@
 import {reconcileReceipt} from './core/receipt';
 import {playerDidMove} from './core/session';
+import {AccessibleField,colourNames} from './game/AccessibleField';
+import {reflectExploration} from './platform/exploration';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
 import {revealStartup} from './platform/startup';
@@ -57,6 +59,8 @@ let recoveryNotice=loaded.recovered?'Откат к резервной копии
 let homeHero:Awaited<ReturnType<typeof mountHomeHero>>;
 const homeHeroReady=mountHomeHero().then(hero=>{homeHero=hero;paint();});
 const scene=new WaterScene('water');
+const fieldAccess=new AccessibleField($('board'),i=>scene.onTap(i));
+void reflectExploration($('board'));
 // Downsample on 1× displays; retain native detail on common 2.5–3× phones.
 const density=Math.min(3,Math.max(2,devicePixelRatio));
 scene.setViewport($('board').clientWidth,$('board').clientHeight,density);
@@ -122,7 +126,7 @@ function updateCoach(){
   if(index===campaign.find(i=>iceIndex(levelGoals(levels[i]))!==undefined)&&!iceOpen(rules))scene.coachTube=iceIndex(rules)??null;
  }
 }
-function message(text:string,important=false){updateCoach();const value=important?text:recoveryNotice||text;$('status').textContent=value;$('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');}
+function message(text:string,important=false){fieldAccess.selection(scene.selected);updateCoach();const value=important?text:recoveryNotice||text;$('status').textContent=value;$('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');}
 function guidance(){
  if(won(attempt(state).board,goalFor(state)))return '';
  if(queued)return 'Следующий ход выбран · фон — отмена';
@@ -162,7 +166,7 @@ function paint(){
  if(entryRequest===undefined)$('home-summary').textContent=hasStarted()?`Уровень ${stageNumber(state.current)}`:'Собери каждый цвет в свою колбу';
  const theme=themeFor(state.settings);document.body.dataset.theme=theme.id;
  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content=theme.color;
- scene.reduced=reduced.matches;scene.setKnowledge(knowledgeFor(state));touch.enabled=state.settings.haptics!==false;reward.setTotal(totalStars(state),pendingStars?.before);
+ scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(totalStars(state),pendingStars?.before);
  $('coins').textContent=$('home-coins').textContent=String(state.wallet!.coins);
  const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2,ownedAdvice=state.wallet!.hintAdvice?.key===adviceKey(state);
  paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
@@ -178,7 +182,6 @@ function paint(){
  ($('undo') as HTMLButtonElement).disabled=playerMoves(a)===0||mixActive||scene.arranging;
  ($('hint') as HTMLButtonElement).disabled=scene.busy||scene.arranging||mixActive||searching||finished;
  const objective=goalFor(state);
- const colourNames=['голубой','жёлтый','фиолетовый','зелёный','розовый','синий','лимонный','оранжевый'];
  $('board').setAttribute('aria-label','Игровое поле'+goalList(objective).map(g=>` · большая колба: ${colourNames[g.color]} цвет`).join(''));
  // Colour is carried by the receiver's liquid. Only the first ice encounter needs text.
  $('objective').textContent=iceIndex(objective)!==undefined&&!iceOpen(objective)&&state.current===levels.findIndex(l=>l.ice!==undefined)&&!state.completed.includes(levelFor(state).id)?'Собери цвет — лёд расколется':'';
@@ -208,6 +211,10 @@ function paint(){
  if(finished)message('');
  // Measure only after all layout classes, result controls and labels are final.
  syncField();
+ const fieldHadFocus=fieldAccess.layer.contains(document.activeElement);
+ fieldAccess.update(a.board,scene.goal,known,scene.positions(),!atHome&&!blockers.size&&!finished&&!locked);
+ fieldAccess.selection(scene.selected);
+ if(finished&&fieldHadFocus&&!atHome&&!blockers.size)$('continue').focus({preventScroll:true});
 }
 function paintBoost(kind:Boost,count:number,options:{hidden?:boolean;price?:boolean;label?:string}={}){
  const ui=BOOST_UI[kind],button=$(ui.id),badge=$(ui.badge),showPrice=count===0&&options.price!==false;
@@ -282,6 +289,7 @@ function accept(m:Move,acknowledged=false){
  if(won(attempt(next).board,goalFor(next))&&!next.completed.includes(levels[next.current].id))next.completed.push(levels[next.current].id);
  const beforeCoins=state.wallet!.coins;
  const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
+ fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
  if(firstMove)track('attempt_first_move');
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
  if(won(attempt(state).board,goalFor(state))){track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});if(first&&state.current===1&&state.completed.includes(levels[0].id))track('tutorial_complete');}
@@ -340,7 +348,7 @@ function undo(){
  pendingNext=undefined;
  const a=attempt(state),m=a.history.at(-1);if(playerMoves(a)===0)return;
  if(a.shuffles?.at(-1)?.at===a.history.length){interrupt();if(commit(undone(state))){hintRoute.clear();scene.reveal();paint();checkPosition();message(guidance());audio.undo();}return;}if(!m)return;const before=a.board,beforeKnowledge=knowledgeFor(state);
- interrupt();if(commit(undone(state))){track('undo');hintRoute.clear();kind='undo';lastMove=null;scene.setBoard(attempt(state).board);
+ interrupt();if(commit(undone(state))){fieldAccess.announce('Ход отменён.');track('undo');hintRoute.clear();kind='undo';lastMove=null;scene.setBoard(attempt(state).board);
   if(goalAt(goalFor(state),m.to)){scene.land(m.from,m.amount);scene.land(m.to,m.amount);}else scene.animate(before,{from:m.to,to:m.from,amount:m.amount,color:m.color},true,beforeKnowledge);
   audio.undo();paint();checkPosition();message(guidance());}
 }
@@ -528,6 +536,7 @@ document.addEventListener('click',event=>{
   // handling another action (e.g. opening settings); never replay the tap on the new level.
   event.stopImmediatePropagation();event.preventDefault();if(button.id==='continue'&&pendingNext){track('next_input',{transition_id:pendingNext.id});track('next_decision',{transition_id:pendingNext.id,reason:'reconcile'});}void ads.returnFromInterstitial();return;
  }
+ if(button.closest('.accessible-field'))return;
  const origin=opener=button.getBoundingClientRect();uiClicks.add(event);
  setTimeout(()=>{if(opener===origin)opener=undefined;},0);
 },{capture:true});

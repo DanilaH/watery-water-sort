@@ -16,11 +16,11 @@ def ui():
             if attempt == 1:
                 raise
             time.sleep(2)
-def click(label):
+def click(label, prefix=False):
     deadline=time.monotonic()+25
     while time.monotonic()<deadline:
         tree=ui()
-        matches=[n for n in tree.iter('node') if n.get('text')==label or n.get('content-desc')==label]
+        matches=[n for n in tree.iter('node') if any((s.startswith(label) if prefix else s==label) for s in (n.get('text',''),n.get('content-desc','')))]
         for n in matches:
             nums=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
             if len(nums)==4 and nums[2]>nums[0] and nums[3]>nums[1] and n.get('enabled')=='true' and n.get('clickable')=='true':
@@ -47,14 +47,10 @@ click('Играть')
 expect('Уровень 1')
 shot('02-level-1')
 # Real touchscreen input unlocks the audio context and runs the native haptic path.
-size=adb('shell','wm','size')
-assert '1080x2400' in size,size
 def pour(a,b):
     for tube in (a,b):
-        adb('shell','input','tap',str([177,422,664,907][tube]),'1100')
-        time.sleep(.25)
-    time.sleep(3)
-pour(0,2)
+        click(f'Колба {tube}.', prefix=True)
+pour(2,4)
 shot('03-first-pour')
 def kill_and_restore():
     adb('shell','input','keyevent','KEYCODE_HOME')
@@ -64,8 +60,8 @@ def kill_and_restore():
     click('Продолжить')
 kill_and_restore()
 expect('Уровень 1')
-pour(1,0)
 pour(1,2)
+pour(4,1)
 expect('Дальше')
 shot('04-victory')
 kill_and_restore()

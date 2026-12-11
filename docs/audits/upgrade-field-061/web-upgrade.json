@@ -1,0 +1,23 @@
+{
+  "mode": "web",
+  "played": [
+    1,
+    2,
+    3
+  ],
+  "before": {
+    "stage": 3,
+    "moves": 1,
+    "coins": 50,
+    "tubes": 2,
+    "best": 2,
+    "theme": "ice",
+    "fast": true
+  },
+  "after": {
+    "coins": 80,
+    "tubes": 2
+  },
+  "undo": true,
+  "reload": true
+}

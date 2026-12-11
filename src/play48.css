@@ -83,3 +83,10 @@ body .levels button .map-current{font-size:10px;line-height:1.1}
  body dialog.rescue-dialog .dialog-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  body dialog.rescue-dialog .dialog-actions button{min-height:48px}
 }
+
+/* Mirror the field in the accessibility tree without changing the usual touch path. */
+.accessible-field{position:absolute;inset:0;pointer-events:none;z-index:2}
+.accessible-field button{position:absolute;min-width:0;min-height:0;padding:0;margin:0;border:0;background:transparent;box-shadow:none;pointer-events:none}
+.explore-by-touch .accessible-field button{pointer-events:auto}
+.accessible-field button:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:inset 0 0 0 5px #23466f;border-radius:12px}
+.field-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -93,16 +93,67 @@ jobs:
         if: matrix.shard == 1
         run: npm run build && npx playwright test --config=playwright.production.config.ts --workers=2
 
+  upgrade:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
+          path: baseline60
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v4
+        with:
+          name: watery-water-sort-debug
+          path: candidate
+      - run: npm ci
+      - name: Rebuild the pinned 0.60 preview with its original test signer
+        working-directory: baseline60
+        run: |
+          npm ci
+          npm run android:sync
+          cd android && chmod +x gradlew && ./gradlew :app:assembleDebug --no-daemon
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node --import tsx tools/upgrade-60.mts android baseline60/android/app/build/outputs/apk/debug/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)" upgrade-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-upgrade-60-to-61
+          path: upgrade-result.json
+          if-no-files-found: error
+
   # Preserve the original required-check name and fail closed on any failed shard.
   check:
     if: ${{ always() }}
-    needs: [native, browser]
+    needs: [native, browser, upgrade]
     runs-on: ubuntu-24.04
     steps:
       - name: Require native and every browser shard
         env:
           NATIVE_RESULT: ${{ needs.native.result }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           test "$NATIVE_RESULT" = success
           test "$BROWSER_RESULT" = success
+          test "$UPGRADE_RESULT" = success

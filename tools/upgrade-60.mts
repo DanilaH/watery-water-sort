@@ -1,0 +1,66 @@
+// Run against the previous and current packaged WebViews, or their web bundles at one origin.
+// The only access to localStorage is read-only. Build the fixture through game controls.
+import {strict as assert} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import {chromium,_android,expect,type Page} from '@playwright/test';
+import {layout} from '../src/game/geometry';
+import levels from '../src/core/levels.json' with {type:'json'};
+import type {Save} from '../src/core/session';
+const [mode,oldPath,newPath,evidence]=process.argv.slice(2);
+assert(['web','android'].includes(mode)&&oldPath&&newPath&&evidence,'upgrade-60.mts web|android baseline candidate report.json');
+let page:Page;
+const saved=():Promise<Save>=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
+const key=(n:number)=>levels[n].id+'@'+levels[n].version;
+async function play(){page.setDefaultTimeout(15000);await page.locator('#home-play').click();await expect(page.locator('#home')).toBeHidden();}
+async function ready(){await expect(page.locator('body')).not.toHaveClass(/pouring/);await expect(page.locator('#undo')).toBeVisible();}
+async function pour(n:number,step:number){
+ const m=levels[n].witness[step],b=page.locator('#board canvas'),s=await saved();
+ const box=await b.boundingBox();assert(box);const ps=layout(box.width,box.height,s.attempts[key(n)].board.length);
+ for(const i of [m.from,m.to])await b.click({position:{x:ps[i].x,y:ps[i].y+ps[i].h/2}});
+ await expect.poll(async()=>(await saved()).attempts[key(n)].history.length).toBe(step+1);
+ await expect(page.locator('body')).not.toHaveClass(/pouring/);
+}
+async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
+ page.setDefaultTimeout(15000);console.log('Playing the 0.60 fixture');
+ await page.locator('#home-settings').click();await page.getByLabel('Быстрое переливание').check();
+ await page.getByRole('button',{name:'Лёд',exact:true}).click();await page.locator('.dialog-close').click();await play();
+ for(const n of [0,1]){
+  console.log('Playing stage',n+1);
+  for(let j=0;j<levels[n].witness.length;j++)await pour(n,j);
+  await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень '+(n+2));
+ }
+ await page.locator('#extra-tube').click();await expect(page.locator('#extra-tube')).toBeEnabled();await ready();
+ await pour(2,0);const before=await saved();assert.equal(before.current,2);assert.equal(before.wallet!.tubes,2);
+ assert(before.wallet!.coins>0&&Object.keys(before.best!).length===2);assert(before.settings.fast&&before.settings.theme==='ice');
+ console.log('Fixture saved; updating in place');await upgrade();await play();assert.deepEqual(await saved(),before,'upgrade changed the old game before the first move');
+ await page.locator('#undo').click();await ready();assert.deepEqual((await saved()).attempts[key(2)].board,[...levels[2].initial,[]]);
+ for(let j=0;j<levels[2].witness.length;j++)await pour(2,j);
+ await expect(page.locator('#continue')).toBeVisible();const win=await saved();
+ assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
+ await reopen();await play();await expect(page.locator('#continue')).toBeVisible();assert.deepEqual(await saved(),win);
+ return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes},undo:true,reload:true};
+}
+if(mode==='web'){
+ let dir=resolve(oldPath);const mime:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2','.png':'image/png','.wav':'audio/wav'};
+ const server=createServer(async(req,res)=>{try{const path=new URL(req.url!,'http://localhost').pathname,file=resolve(dir,'.'+(path==='/'?'/index.html':path));assert(file.startsWith(dir+sep));const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);}catch{res.writeHead(404);res.end();}});
+ await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert(addr&&typeof addr==='object');
+ const browser=await chromium.launch();try{page=await browser.newPage({viewport:{width:390,height:844}});await page.goto('http://127.0.0.1:'+addr.port);
+  const result=await run(async()=>{dir=resolve(newPath);await page.reload();},async()=>{await page.reload();});await writeFile(evidence,JSON.stringify({mode,...result},null,2));
+ }finally{await browser.close();server.closeAllConnections();server.close();}
+}else{
+ const pkg='com.danilah.waterywatersort.preview3',adb=(...args:string[])=>execFileSync('adb',args,{encoding:'utf8'}).trim();
+ assert(!adb('shell','pm','list','packages',pkg).includes('package:'+pkg),'Use a fresh emulator; existing data will not be touched');
+ adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
+ const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
+ const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
+ const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);const device=devices[0];
+ async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
+  page=await (await device.webView({pkg},{timeout:30000})).page();}
+ async function stop(){const closed=page.waitForEvent('close',{timeout:15000});adb('shell','am','force-stop',pkg);await closed;}
+ try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=61\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:61,sameInstall:true,...result},null,2));
+ }finally{await device.close();}
+}
