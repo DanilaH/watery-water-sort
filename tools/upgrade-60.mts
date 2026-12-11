@@ -51,14 +51,17 @@ if(mode==='web'){
   const result=await run(async()=>{dir=resolve(newPath);await page.reload();},async()=>{await page.reload();});await writeFile(evidence,JSON.stringify({mode,...result},null,2));
  }finally{await browser.close();server.closeAllConnections();server.close();}
 }else{
- const pkg='com.danilah.waterywatersort.preview3',adb=(...args:string[])=>execFileSync('adb',args,{encoding:'utf8'}).trim();
+ const pkg='com.danilah.waterywatersort.preview3',adb=(...args:string[])=>execFileSync('adb',args,{encoding:'utf8',timeout:60000}).trim();
  assert(!adb('shell','pm','list','packages',pkg).includes('package:'+pkg),'Use a fresh emulator; existing data will not be touched');
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
  const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);const device=devices[0];
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
-  const first=await (await device.webView({pkg},{timeout:45000})).page(),ctx=first.context();
+  const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
+  const match=()=>device.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
+  await expect.poll(()=>!!match(),{timeout:45000,message:'Find WebView in the current app process'}).toBe(true);
+  const first=await match()!.page(),ctx=first.context();
   // The ad SDK creates its own pages in this process. Playwright returns pages()[0],
   // which may be the ad WebView even when the Capacitor game is already visible.
   let targets:string[]=[];
@@ -69,8 +72,12 @@ if(mode==='web'){
    }return false;
   },{timeout:45000,message:'Find the Capacitor game among native WebView targets'}).toBe(true);
   }catch(e){console.error('WebView targets:',targets);throw e;}
-  console.log('Attached to game:',new URL(page.url()).origin);}
- async function stop(){const closed=page.waitForEvent('close',{timeout:15000});adb('shell','am','force-stop',pkg);await closed;}
+  page.on('pageerror',e=>console.error('Game script error:',e.message.slice(0,250)));
+  await expect(page.locator('body')).not.toHaveAttribute('data-booting','',{timeout:45000});
+  await expect(page.locator('#home-settings')).toBeVisible({timeout:30000});
+  console.log('Game ready:',new URL(page.url()).origin,'pid',pid);}
+ async function stop(){adb('shell','am','force-stop',pkg);
+  await expect.poll(()=>adb('shell','ps','-A').split('\n').some(line=>line.trim().endsWith(' '+pkg)),{timeout:10000}).toBe(false);}
  try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=61\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
   await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:61,sameInstall:true,...result},null,2));
  }catch(e){

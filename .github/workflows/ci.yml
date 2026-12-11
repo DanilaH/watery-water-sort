@@ -93,16 +93,12 @@ jobs:
         if: matrix.shard == 1
         run: npm run build && npx playwright test --config=playwright.production.config.ts --workers=2
 
-  upgrade:
-    needs: native
+  baseline60:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
-          path: baseline60
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -111,17 +107,35 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+      - run: npm ci && npm run android:sync
+      - run: chmod +x android/gradlew && cd android && ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-baseline-60
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  upgrade:
+    needs: [native, baseline60]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-baseline-60
+          path: baseline
       - uses: actions/download-artifact@v4
         with:
           name: watery-water-sort-debug
           path: candidate
-      - run: npm ci
-      - name: Rebuild the pinned 0.60 preview with its original test signer
-        working-directory: baseline60
-        run: |
-          npm ci
-          npm run android:sync
-          cd android && chmod +x gradlew && ./gradlew :app:assembleDebug --no-daemon
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -132,15 +146,19 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          ram-size: 2048M
+          cores: 2
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: node --import tsx tools/upgrade-60.mts android baseline60/android/app/build/outputs/apk/debug/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)" upgrade-result.json
+          script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: preview-upgrade-diagnostics
-          path: upgrade-diagnostics.json
+          path: |
+            upgrade-diagnostics.json
+            upgrade-debug/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
