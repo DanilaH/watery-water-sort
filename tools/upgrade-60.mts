@@ -58,9 +58,25 @@ if(mode==='web'){
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
  const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);const device=devices[0];
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
-  page=await (await device.webView({pkg},{timeout:30000})).page();}
+  const first=await (await device.webView({pkg},{timeout:45000})).page(),ctx=first.context();
+  // The ad SDK creates its own pages in this process. Playwright returns pages()[0],
+  // which may be the ad WebView even when the Capacitor game is already visible.
+  let targets:string[]=[];
+  try{await expect.poll(async()=>{
+   const pages=ctx.pages().filter(p=>!p.isClosed());targets=pages.map(p=>p.url().split(/[?#]/)[0]);
+   for(const p of pages)if(/^https?:\/\/localhost(?:[:/]|$)/.test(p.url())&&await p.locator('#home-settings').count()){
+    page=p;return true;
+   }return false;
+  },{timeout:45000,message:'Find the Capacitor game among native WebView targets'}).toBe(true);
+  }catch(e){console.error('WebView targets:',targets);throw e;}
+  console.log('Attached to game:',new URL(page.url()).origin);}
  async function stop(){const closed=page.waitForEvent('close',{timeout:15000});adb('shell','am','force-stop',pkg);await closed;}
  try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=61\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
   await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:61,sameInstall:true,...result},null,2));
+ }catch(e){
+  const diagnostics:Record<string,unknown>={};
+  try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}
+  try{diagnostics.current=await page?.evaluate(()=>({origin:location.origin,ready:document.readyState,title:document.title,boot:document.body?.hasAttribute('data-booting'),home:!!document.querySelector('#home-settings')}));}catch{}
+  await writeFile('upgrade-diagnostics.json',JSON.stringify(diagnostics,null,2));throw e;
  }finally{await device.close();}
 }
