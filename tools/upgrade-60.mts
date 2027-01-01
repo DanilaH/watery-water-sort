@@ -62,6 +62,10 @@ if(mode==='web'){
   // for the game origin in the application's debugger target list *without*
   // attaching a session to it. Still require the real home and playable controls below.
   const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
+  // Keep startup independent of the debugger as in the signed-device smoke.
+  // Verify the app is still running on this guest before attaching to it.
+  await new Promise(resolve=>setTimeout(resolve,6000));
+  assert.equal(Number(adb('shell','pidof','-s',pkg)),pid,'Game process restarted during startup');
   const port=adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
   try{
    await expect.poll(async()=>{

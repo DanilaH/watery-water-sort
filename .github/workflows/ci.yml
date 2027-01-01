@@ -144,18 +144,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: default
+          # Use the guest and graphics stack that successfully ran 0.60
+          # in run 41988374668. Avoid changing the display during guest startup.
+          api-level: 35
+          target: google_apis
           arch: x86_64
-          # 37.2.13 disconnected during the baseline 0.60 WebView startup, even
-          # in Canvas mode. Pin the 35.x host independently of the Android API.
-          emulator-build: 12414864
-          ram-size: 3072M
-          cores: 2
-          profile: pixel_2
+          emulator-build: 16740729
+          profile: pixel_6
           disable-animations: true
-          # AOSP upgrade fixture. The separately signed device smoke remains on API 35.
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()
