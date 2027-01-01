@@ -1,5 +1,5 @@
 import {test,expect} from 'vitest';
-import {activeKey,attempt,enterLevel,fresh,levels,levelKey,moved,replay,undone,validSave,type Level} from '../src/core/session';
+import {activeKey,attempt,enterLevel,fresh,levels,levelKey,moved,replay,undone,validSave,type Save,type Level} from '../src/core/session';
 import legacy from '../src/core/levels-v1.json';
 import {continuation} from '../src/core/campaign';
 import {reconcileReceipt} from '../src/core/receipt';
@@ -101,4 +101,29 @@ test('a failed backup read never authorizes a write from empty defaults',()=>{
  expect(()=>store.write(fresh())).toThrow(UncertainSave);
  expect(rows.has(primary)).toBe(false);
  expect(store.load().state).toEqual(s);
+});
+
+test('validated history reuse never trusts a revision, a changed entry or an invalid prior write',()=>{
+ const {rows,store}=fixture();
+ const completed=settleEconomy(levels[0].witness.reduce((s,m)=>moved(s,m),fresh()));
+ const key=levelKey(0);
+ const next=enterLevel(completed,1);
+ store.write(next);
+ const saved=rows.get(primary);
+ for(const corrupt of [
+  (s:Save)=>{s.attempts[key].history[0].from=99;},
+  (s:Save)=>{s.attempts[key].board[0].push(42);},
+  (s:Save)=>{s.best![key].history.pop();},
+  (s:Save)=>{s.wallet!.coins=-1;},
+  (s:Save)=>{s.wallet!.receipts=['same','same'];},
+ ]){
+  const broken=structuredClone(next);corrupt(broken);
+  expect(validSave(broken)).toBe(false);
+  for(let i=0;i<2;i++)expect(()=>store.write(broken)).toThrow('Invalid save');
+  expect(rows.get(primary)).toBe(saved);
+ }
+ // No reference to the input object may serve as a validation proof.
+ next.attempts[key].history[0].from=99;
+ expect(()=>store.write(next)).toThrow('Invalid save');
+ expect(store.load().state.attempts[key]).toEqual(completed.attempts[key]);
 });

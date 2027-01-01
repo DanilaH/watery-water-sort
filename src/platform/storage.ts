@@ -1,6 +1,6 @@
 import {settleEconomy} from '../core/economy';
 import {migrateCampaign} from '../core/campaign';
-import {fresh,validSave,migrateBest,type Save} from '../core/session';
+import {createWriteValidator,fresh,validSave,migrateBest,type Save} from '../core/session';
 
 export interface StorageLike {getItem(k:string):string|null;setItem(k:string,v:string):void;}
 const PRIMARY='water-sort-v1', BACKUP=PRIMARY+'-backup';
@@ -18,19 +18,20 @@ type Baseline={primary:string|null;backup:string|null;bytes:string|null;revision
 
 // Pick one complete snapshot. Never combine moves, balances or receipt IDs across revisions.
 // Settings in old saves can share a revision, so the primary wins ties.
-function inspect(primary:string|null,backup:string|null){
+function inspect(primary:string|null,backup:string|null,check=validSave){
   const a=decode(primary),b=decode(backup);
   if(future(a)||future(b))throw new NewerSave();
-  const current=validSave(a)?a:undefined;
+  const current=check(a)?a:undefined;
   // An older backup cannot win. Avoid replaying its full campaign on every launch.
   const revision=(b as Partial<Save>|null)?.revision;
-  const recovered=(!current||typeof revision==='number'&&revision>current.revision)&&validSave(b);
+  const recovered=(!current||typeof revision==='number'&&revision>current.revision)&&check(b);
   const state=recovered?b:current;
   const baseline:Baseline={primary,backup,bytes:recovered?backup:current?primary:null,revision:state?.revision??-1};
   return {state,baseline,recovered,newerBackup:recovered&&!!current};
 }
 
 export class SaveStore {
+  private readonly checkRecords=createWriteValidator();
   private last?:Baseline;
   private blocked?:Error;
   constructor(private source: StorageLike | (()=>StorageLike)) {}
@@ -40,7 +41,9 @@ export class SaveStore {
     let slots;
     try{
       const storage=this.storage;
-      slots=inspect(storage.getItem(PRIMARY),storage.getItem(BACKUP));
+      // Load always verifies the complete history. Keep its proofs for the first move.
+      slots=inspect(storage.getItem(PRIMARY),storage.getItem(BACKUP),
+        (value:unknown):value is Save=>this.checkRecords(value,'load'));
     }catch(error){
       this.blocked=error instanceof NewerSave?error:new UncertainSave();
       return error instanceof NewerSave?{...failure,future:true}:{...failure,unavailable:true};
@@ -53,7 +56,7 @@ export class SaveStore {
   }
   write(s:Save) {
     if(this.blocked)throw this.blocked;
-    if(!validSave(s))throw new Error('Invalid save');
+    if(!this.checkRecords(s,'write'))throw new Error('Invalid save');
     const storage=this.storage,primary=storage.getItem(PRIMARY),backup=storage.getItem(BACKUP);
     // Only reuse validation for the exact bytes read or committed by this instance.
     const last=this.last;

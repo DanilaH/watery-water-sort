@@ -40,7 +40,26 @@ function validSetup(l:Level,a:{history:Move[];setup?:number;shuffles?:Shuffle[]}
  if(a.shuffles?.some(e=>e.at<(a.setup??0)))return false;
  if(a.setup===undefined)return true;const prefix=goalStart(l);return prefix.length>0&&a.setup===prefix.length&&a.history.length>=prefix.length&&prefix.every((m,i)=>{const actual=a.history[i];return actual&&actual.from===m.from&&actual.to===m.to&&actual.amount===m.amount&&actual.color===m.color;});
 }
-export function validSave(value: unknown): value is Save {
+/** Loading from storage always replays every entry, including its original level version. */
+export function validSave(value:unknown):value is Save { return validate(value); }
+
+/** One bounded index per writer. Only reuse a proof for exactly the same entry
+ * in the same collection and level version. Never trust object identity or a
+ * revision number; Undo and recovery can travel back to earlier revisions. */
+export function createWriteValidator(){
+ let verified=new Map<string,string>();
+ return (value:unknown,mode:'load'|'write'):value is Save=>{
+  const next=new Map<string,string>();
+  const valid=validate(value,(id,entry)=>{
+   const bytes=JSON.stringify(entry);
+   next.set(id,bytes);
+   return mode==='write'&&verified.get(id)===bytes;
+  });
+  if(valid)verified=next;
+  return valid;
+ };
+}
+function validate(value: unknown,unchanged?:(id:string,entry:object)=>boolean): value is Save {
   try {
     const s=value as Save;
     if(s.wallet!==undefined&&!validWallet(s.wallet))return false;
@@ -58,6 +77,7 @@ export function validSave(value: unknown): value is Save {
       if(a.startedAtRevision!==undefined&&(!Number.isSafeInteger(a.startedAtRevision)||a.startedAtRevision<0)||a.madeMove!==undefined&&typeof a.madeMove!=='boolean')return false;
       if(a.thawed!==undefined&&(typeof a.thawed!=='boolean'||l.ice===undefined))return false;
       if(!validExtras(a)||!validSetup(l,a))return false;
+      if(unchanged?.('attempt:'+key,a))continue;
       const expected=replay(l,a.history,extraCount(a),a.shuffles);
       if(JSON.stringify(expected.board)!==JSON.stringify(a.board)||!!expected.thawed!==!!a.thawed||!validKnowledge(l,a.known,expected.known??[]))return false;
     }
@@ -65,7 +85,9 @@ export function validSave(value: unknown): value is Save {
       if(!s.best||typeof s.best!=='object'||Array.isArray(s.best))return false;
       for(const [key,r]of Object.entries(s.best)){
         const l=levelByKey(key);if(!l||!r||typeof r.extra!=='boolean'||!Array.isArray(r.history))return false;
-        if(!validExtras(r)||!validSetup(l,r))return false;const result=replay(l,r.history,extraCount(r),r.shuffles);if(!won(result.board,levelGoals(l,result.thawed)))return false;
+        if(!validExtras(r)||!validSetup(l,r))return false;
+        if(unchanged?.('best:'+key,r))continue;
+        const result=replay(l,r.history,extraCount(r),r.shuffles);if(!won(result.board,levelGoals(l,result.thawed)))return false;
       }
     }
     return true;
