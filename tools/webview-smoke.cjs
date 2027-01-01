@@ -101,6 +101,7 @@ async function run() {
     assert.equal(next.wallet.coins, 30);
     await tap('#shuffle');
     await wait(() => window.replies.includes('shuffle') && !document.querySelector('dialog[open]'));
+    await wait(() => !document.querySelector('.mixing48, .shuffle-veil') && !document.getElementById('undo').disabled);
     const changed = await save();
     assert.equal(changed.wallet.shuffles, next.wallet.shuffles - 1);
     assert.notDeepEqual(changed.attempts['water-002@1'].board, next.attempts['water-002@1'].board);

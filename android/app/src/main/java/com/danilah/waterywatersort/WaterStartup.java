@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
+import androidx.webkit.WebViewCompat;
 import com.getcapacitor.WebViewListener;
 import io.appmetrica.analytics.AppMetrica;
 import java.util.Map;
@@ -27,14 +28,12 @@ final class WaterStartup extends WebViewListener {
         version = provider();
         trace = new LaunchTrace(now(), this::send);
     }
-    private static String provider() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                PackageInfo pkg = WebView.getCurrentWebViewPackage();
-                if (pkg != null && pkg.versionName != null && pkg.versionName.matches("[0-9.]{1,40}"))
-                    return pkg.versionName;
-            } catch (RuntimeException | LinkageError ignored) { /* Missing or disabled provider */ }
-        }
+    private String provider() {
+        try {
+            PackageInfo pkg = WebViewCompat.getCurrentWebViewPackage(activity);
+            if (pkg != null && pkg.versionName != null && pkg.versionName.matches("[0-9.]{1,40}"))
+                return pkg.versionName;
+        } catch (RuntimeException | LinkageError ignored) { /* Missing or disabled provider */ }
         return "unknown";
     }
     private void send(String name, Map<String,Object> fields) {
@@ -54,7 +53,6 @@ final class WaterStartup extends WebViewListener {
             hideFallback();
         }
     }
-    String id() { return trace.id; }
     void fail(String code) { if (!destroyed) trace.fail(code,now()); }
 
     void resume() {

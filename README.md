@@ -1,6 +1,6 @@
 # Watery Water Sort
 
-Android-игра сортировки жидкостей. Планируемый первый магазин — RuStore.
+«Переливы» для Android и RuStore. Кандидат 0.61.0, 100 уровней. [Проверка стабильности и события AppMetrica](docs/STABILITY_61.md).
 
 Стек по ТЗ: TypeScript + Phaser + Vite + Capacitor, нативная реклама Яндекса.
 

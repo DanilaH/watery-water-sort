@@ -285,7 +285,12 @@ function completeEntry(){
 function activateGame(reason='resume'){
  if(!scene.ready){entryRequest=reason;atHome=true;dialog.close();parkControls();blockers.delete('dialog');block('home',true);return;}
  entryRequest=undefined;atHome=false;dialog.close();parkControls();blockers.delete('dialog');blockers.delete('home');
- audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');resumedAwaitingMove=!!playerMoves(attempt(state));checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();track(playerMoves(attempt(state))?'level_resume':'level_start',{reason});
+ audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();
+ // Repainting the same attempt after help is not a new session or a resume.
+ if(reason!=='assist'){
+  resumedAwaitingMove=!!playerMoves(attempt(state));
+  track(resumedAwaitingMove?'level_resume':'level_start',{reason});
+ }
 }
 function resumeGame(){
  if(locked)return;
@@ -300,6 +305,7 @@ function showHome(){
 }
 function switchLevel(index:number,reason='select'){
  if(locked||index<0||index>=levels.length)return;pendingNext=undefined;
+ if(atHome)analytics.boot('play');
  const source=state;
  measureActive();interrupt();
  if(!commit(enterLevel(source,index))){syncActive();return false;}
@@ -319,10 +325,10 @@ function accept(m:Move,acknowledged=false){
  const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
  analytics.boot('move');
  if(followed){hintRevision=state.revision;track('hint_applied');}
- if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move');
+ if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move',{reason:followed?'hint':'manual'});
  resumedAwaitingMove=false;
  fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
- if(firstMove)track('attempt_first_move');
+ if(firstMove)track('attempt_first_move',{reason:followed?'hint':'manual'});
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
  if(won(attempt(state).board,goalFor(state))){track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});if(first&&state.current===1&&state.completed.includes(levels[0].id))track('tutorial_complete');}
  hintRoute.accepted(before,m,beforeRules);checkPosition();clearIntent();lastMove=m;kind='pour';pendingReveal=(knowledgeFor(next)?.known.length??0)>(beforeKnowledge?.known.length??0);pendingIce=!iceOpen(beforeRules)&&iceOpen(goalFor(next))?iceIndex(goalFor(next))!:null;scene.iceHeld=pendingIce;newColor=!sealedTube(before,m.from,goalFor(state))&&sealedTube(attempt(next).board,m.to,goalFor(state));
@@ -535,7 +541,7 @@ function help(proven=deadRevision===state.revision){
   const stock=boostStock(state.wallet!,kind),ui=BOOST_UI[kind];
   buttons.push({label:stock?`${ui.action} · осталось ${stock}`:`${ui.pack} · ${ECONOMY.packPrice} монет`,primary:kind===recommended,action:kind==='shuffle'?askShuffle:askExtra});
  }
- if(playerMoves(a)>0)buttons.push({label:'Отменить ход',primary:!recommended,action:()=>{activateGame();undo();}});
+ if(playerMoves(a)>0)buttons.push({label:'Отменить ход',primary:!recommended,action:()=>{activateGame('assist');undo();}});
  buttons.push({label:'Заново',action:askRestart});
  modal(proven?'Решения нет':'Если застрял',proven?'Из этой раскладки цвета уже не собрать.':'Выбери, как продолжить.',buttons);dialog.classList.add('rescue-dialog');
  message(guidance());
@@ -626,7 +632,7 @@ if(Capacitor.isNativePlatform()){
  void App.addListener('backButton',()=>{if(dialog.open)dismissPanel();else if(!atHome)settings();else void App.exitApp();});
 }
 function cancelAssist(){assistRequestId++;assistWorker?.terminate();assistWorker=undefined;clearTimeout(assistTimer);}
-function finishTube(before=scene.positions().map(r=>({...r}))){interrupt();hintRoute.clear();activateGame();scene.reflow(before);audio.land();haptic('land',true);paint();setTimeout(()=>paint(),500);}
+function finishTube(before=scene.positions().map(r=>({...r}))){interrupt();hintRoute.clear();activateGame('assist');scene.reflow(before);audio.land();haptic('land',true);paint();setTimeout(()=>paint(),500);}
 function buyBoost(kind:Boost){
  if(rewardBusy||interstitialBusy||locked)return;
  if(state.wallet!.coins<ECONOMY.packPrice){coinShop('',kind);return;}
@@ -650,8 +656,8 @@ function beginShuffle(){
    const canvas=$('board').querySelector('canvas'),veil=document.createElement('img');try{if(canvas){const sample=document.createElement('canvas');sample.width=32;sample.height=32;const context=sample.getContext('2d')!;context.drawImage(canvas,0,0,32,32);if(context.getImageData(0,0,32,32).data.some((v,i)=>i%4===3&&v>8))veil.src=canvas.toDataURL();}}catch{}
    if(!data.event){fail();return;}
    try{const n=reshuffled(state,data.event),paid=spendBoost(n,'shuffle');if(!paid){fail();return;}if(!commit(paid)){cancelAssist();return;}}catch{fail();return;}
-   cancelAssist();hintRoute.clear();activateGame();track('shuffle_result',{status:'APPLIED'});track('boost_spent',{reason:'shuffle',amount:1});
-   const field=$('board');mixActive=true;field.classList.add('mixing48');if(!reduced.matches&&veil.src.length>2000){veil.className='shuffle-veil';field.append(veil);veil.animate([{opacity:1,filter:'blur(0px)',transform:'scale(1)'},{opacity:0,filter:'blur(6px)',transform:'scale(1.04)'}],{duration:380,easing:'ease-out'}).finished.then(()=>veil.remove(),()=>veil.remove());}
+   cancelAssist();hintRoute.clear();activateGame('assist');track('shuffle_result',{status:'APPLIED'});track('boost_spent',{reason:'shuffle',amount:1});
+   const field=$('board');mixActive=true;field.classList.add('mixing48');if(!reduced.matches&&veil.src.length>2000){veil.className='shuffle-veil';field.append(veil);const fade=veil.animate([{opacity:1,filter:'blur(0px)',transform:'scale(1)'},{opacity:0,filter:'blur(6px)',transform:'scale(1.04)'}],{duration:380,easing:'ease-out'});fade.onfinish=fade.oncancel=()=>veil.remove();}
    if(!reduced.matches)attempt(state).board.forEach((t,i)=>{if(t.length&&!goalAt(goalFor(state),i)&&!sealedTube(attempt(state).board,i,goalFor(state)))scene.land(i,1.8);});
    audio.pour(520,3);const start=performance.now(),seen=new Set<number>(),key=activeKey(state);
    const tick=(now:number)=>{if(document.hidden||atHome||blockers.size||key!==activeKey(state)){veil.remove();field.classList.remove('mixing48');mixActive=false;paint();return;}
@@ -668,7 +674,7 @@ $('board').addEventListener('pointerdown',e=>{if(e.target===$('board'))scene.onT
 
 block('home',true);message(guidance());
 track('save_load',{status:loaded.future?'future':loaded.corrupt?'corrupt':loaded.unavailable?'unavailable':loaded.recovered?'backup':hasStarted()?'existing':'empty'});
-if(loaded.recovered){track('save_recovered');message(guidance());}
+if(loaded.recovered){track('save_recovered',{reason:loaded.newerBackup?'newer_backup':'invalid_primary'});message(guidance());}
 function startupIssue(){
  if(loaded.future){showFuture();return;}
  if(locked&&loaded.unavailable){showReadFailure();return;}
@@ -677,6 +683,7 @@ function startupIssue(){
 function showFuture(){modal('Нужно обновить игру','Это сохранение создано в более новой версии. Обнови игру, чтобы продолжить. Прогресс сохранён.',[]);}
 function showReadFailure(){modal('Прогресс недоступен','Не удалось прочитать сохранение. Прогресс не изменён. Проверь доступ к хранилищу и попробуй ещё раз.',[{label:'Повторить чтение',primary:true,action:()=>{
  const retry=store.load();
+ if(retry.recovered)track('save_recovered',{reason:'read_retry'},retry.state.current,retry.state);
  if(retry.future){locked=true;showFuture();return;}
  if(retry.unavailable){showReadFailure();return;}
  state=settleEconomy(retry.state);locked=retry.corrupt;recoveryNotice=recoveryText(retry);
