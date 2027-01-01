@@ -99,7 +99,7 @@ export class WaterScene extends Phaser.Scene {
     this.root=this.add.container(0,0).setScale(this.density);
     this.ink=this.add.graphics();this.flyingInk=this.add.graphics().setDepth(1.5);this.fx=this.add.graphics().setDepth(4);this.root.add([this.ink,this.flyingInk,this.fx]);
     this.glass=new GlassMaterial(this,this.root);
-    this.queueLabels=['2','↓'].map(text=>{const label=this.add.text(0,0,text,{fontFamily:'sans-serif',fontSize:'13px',fontStyle:'bold',color:'#402d19'}).setOrigin(.5).setDepth(6).setResolution(this.density).setVisible(false);this.root.add(label);return label;});this.root.sort('depth');
+    this.queueLabels=['2','↓'].map(text=>{const label=this.add.text(0,0,text,{resolution:this.density,fontFamily:'sans-serif',fontSize:'13px',fontStyle:'bold',color:'#402d19'}).setOrigin(.5).setDepth(6).setVisible(false);this.root.add(label);return label;});this.root.sort('depth');
     this.crystalBase=this.add.image(0,0,'goal-crystal-base').setOrigin(.5,.45).setDepth(-1).setVisible(false);this.root.add(this.crystalBase);
     this.crystalShards=Array.from({length:5},(_,i)=>{const shard=this.add.image(0,0,`goal-crystal-shard-${i}`).setOrigin(.5,.45).setDepth(-1).setVisible(false);this.root.add(shard);return shard;});this.root.sort('depth');
     this.secondCrystalBase=this.add.image(0,0,'goal-crystal-base').setOrigin(.5,.45).setDepth(-1).setVisible(false);this.root.add(this.secondCrystalBase);
@@ -137,7 +137,17 @@ export class WaterScene extends Phaser.Scene {
     }
     return null;
   }
-  setViewport(width:number,height:number,density:number){this.viewWidth=Math.max(1,width);this.viewHeight=Math.max(1,height);this.density=density;this.root?.setScale(density);for(const label of [...this.labels,...this.activeLabels,...this.queueLabels])label.setResolution(density);this.previousSignature='';this.tubes.clear();}
+  setViewport(width:number,height:number,density:number){
+    this.viewWidth=Math.max(1,width);this.viewHeight=Math.max(1,height);
+    this.density=density;this.root?.setScale(density);
+    // Phaser 3.90 Canvas divides by frame.source.resolution, while WebGL
+    // uses style.resolution. Text.setResolution alone changes only the latter.
+    for(const label of [...this.labels,...this.activeLabels,...this.queueLabels]){
+      if(label.style.resolution!==density)label.setResolution(density);
+      label.frame.source.resolution=density;
+    }
+    this.previousSignature='';this.tubes.clear();
+  }
   private arrangeFrom?:ReturnType<typeof layout>;private arrangeAt=0;
   get arranging(){return !!this.arrangeFrom&&performance.now()-this.arrangeAt<480;}
   reflow(from:ReturnType<typeof layout>){if(this.reduced)return;this.arrangeFrom=from;this.arrangeAt=performance.now();this.previousSignature='';}
@@ -185,7 +195,7 @@ export class WaterScene extends Phaser.Scene {
   private star(x:number,y:number,r:number,color:number,alpha:number,rotation=0){const g=this.fx;g.fillStyle(color,alpha);g.beginPath();for(let n=0;n<8;n++){const a=rotation+n*Math.PI/4,s=n%2?r*.26:r;const px=x+Math.cos(a)*s,py=y+Math.sin(a)*s;if(n===0)g.moveTo(px,py);else g.lineTo(px,py);}g.closePath();g.fillPath();}
   private symbol(mark:SymbolMark){this.textMark(mark,'#18294a');}
   private textMark(mark:SymbolMark,colour:string){
-    const label=this.labels.pop()??this.add.text(0,0,'',{fontFamily:'Rubik,sans-serif',fontSize:'13px',color:'#18294a',fontStyle:'bold'}).setOrigin(.5).setDepth(3).setResolution(this.density);
+    const label=this.labels.pop()??this.add.text(0,0,'',{resolution:this.density,fontFamily:'Rubik,sans-serif',fontSize:'13px',color:'#18294a',fontStyle:'bold'}).setOrigin(.5).setDepth(3);
     if(label.parentContainer!==this.root){this.root.add(label);this.root.sort('depth');}
     if(parseFloat(String(label.style.fontSize))!==mark.size)label.setFontSize(mark.size);
     if(label.style.color!==colour)label.setColor(colour);

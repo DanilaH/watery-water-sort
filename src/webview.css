@@ -50,12 +50,15 @@
 @supports not (inset:0) {
  nav.boosters,body .dialog-actions,.wallet-button,.home-star-bank,#level-title { gap:0 }
  nav.boosters button + button { margin-left:3vw }
+ #notice-help:not([hidden]) { margin-left:8px }
  body .dialog-actions button + button { margin-top:12px }
  .wallet-button > * + *,.home-star-bank > * + *,#level-title strong { margin-left:4px }
  .home-actions button svg { margin-bottom:6px }
  .setting input { -webkit-appearance:none }
  @media (orientation:landscape) and (max-height:430px) {
   nav.boosters button + button { margin-left:0; margin-top:4px }
+  body dialog.rescue-dialog .dialog-header h2,body dialog.rescue-dialog .dialog-body p { font-family:Arial,sans-serif; letter-spacing:normal }
+  body dialog.rescue-dialog .dialog-actions { gap:6px }
   body dialog.rescue-dialog .dialog-actions button { margin-top:0 }
  }
 }

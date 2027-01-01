@@ -37,6 +37,12 @@ test('a proved hint only points to tubes and never uncovers the hidden layers',a
  await open(page,34);
  const before=await questions(page),initial=attempt(await saved(page));
  expect(before).toBeGreaterThan(0);
+ // A 2x or 3x Canvas texture must occupy one logical layer, as in WebGL.
+ const sizes=await page.evaluate(()=>{
+  const scene=(window as any).hiddenScene;
+  return [...scene.activeLabels,...scene.queueLabels].map(l=>({frame:l.frame.source.resolution,style:l.style.resolution}));
+ });
+ for(const size of sizes){expect(size.frame).toBe(size.style);expect(size.frame).toBeGreaterThanOrEqual(2);}
  await hint48(page);await expect(page.locator('#status')).toHaveText('Перелей в колбу со стрелкой');
  expect(await questions(page)).toBe(before);
  expect(attempt(await saved(page))).toEqual(initial);
