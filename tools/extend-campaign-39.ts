@@ -5,7 +5,7 @@ import {validBoard,won,transition,sealedTube,goalList,type Board} from '../src/c
 import {levelGoals,type Level} from '../src/core/session';
 import {HintRoute} from '../src/core/hintRoute';
 import {walk,knowledgeView,hasUnknown,validMask} from '../src/core/knowledge';
-import {visibleHint} from '../src/core/visibleHint';
+import {visibleHint} from '../tests/fixtures/visibleHint61';
 const file='src/core/levels.json',old:Level[]=JSON.parse(readFileSync(file,'utf8')).slice(0,40);
 let seed=390041;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 const specs=[

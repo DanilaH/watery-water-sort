@@ -4,7 +4,7 @@ import {levels,fresh,moved,undone,restarted,expanded,attempt,goalFor,knowledgeFo
 import {moves,won,sealedTube,goalAt,capacityAt,type Move} from '../src/core/rules';
 import {solve} from '../src/core/solver';
 import {hasUnknown} from '../src/core/knowledge';
-import {visibleHint} from '../src/core/visibleHint';
+import {visibleHint} from '../tests/fixtures/visibleHint61';
 import {stageNumber} from '../src/core/campaign';
 const fixed=process.argv.includes('--fixed');
 const out=process.argv.slice(2).find(a=>a!=='--fixed')??`docs/audits/scenario-38/${fixed?'fixed':'baseline'}.json`;
