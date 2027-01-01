@@ -81,7 +81,8 @@ if(mode==='web'){
      return list.some(t=>t.type==='page'&&/^https?:\/\/localhost(?:[:/]|$)/.test(t.url));
     } catch {return false;}
    },{timeout:60000,message:'Wait for a real game document in the app process'}).toBe(true);
-  connection=await chromium.connectOverCDP('ws://127.0.0.1:'+port+'/devtools/browser',{timeout:30000});
+  // Android WebView does not expose Browser.setDownloadBehavior. Preserve the guest defaults.
+  connection=await chromium.connectOverCDP('ws://127.0.0.1:'+port+'/devtools/browser',{noDefaults:true,timeout:30000});
   const ctx=connection.contexts()[0];assert(ctx,'Missing WebView context');
   // Select only the local Capacitor game. The SDK can also create a page.
   let targets:string[]=[];
