@@ -143,16 +143,29 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # SwiftShader terminated the whole guest while 0.60 was running. Use the
+      # host's software GL via a private display, still testing both stock APKs.
+      - name: Prepare Mesa software graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri mesa-utils
+          Xvfb :93 -screen 0 1280x720x24 -nolisten tcp > upgrade-display.log 2>&1 &
+          export DISPLAY=:93 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+          for i in {1..20}; do if glxinfo -B > upgrade-gl.txt; then break; fi; sleep 1; done
+          grep -i llvmpipe upgrade-gl.txt
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DISPLAY: ':93'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
         with:
-          # Use a clean guest and software GLES while preserving the original Pixel 6 display.
           api-level: 35
           target: google_apis
           arch: x86_64
           emulator-build: 16740729
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu host -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -160,6 +173,8 @@ jobs:
           name: preview-upgrade-diagnostics
           path: |
             upgrade-diagnostics.json
+            upgrade-display.log
+            upgrade-gl.txt
             upgrade-debug/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
