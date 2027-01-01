@@ -1,3 +1,4 @@
+import {cloneData, lastItem} from '../compat';
 import {extraCount,extraFields,validExtras,scoreMoves,type Shuffle} from './assist';
 import {goalStart} from './goalStart';
 import {emptyWallet,validWallet,type Wallet} from './economy';
@@ -33,7 +34,7 @@ export function attempt(s:Pick<Save,'current'|'attempts'>): Attempt { return s.a
 /** Replay is the authority for both liquid and earned access, including Undo. */
 export function replay(l:Level,history:Move[],extra:boolean|number,shuffles:Shuffle[]=[]):Attempt{
  const result=walk(l,history,extra,levelGoals(l),shuffles);
- return {board:result.board,history:structuredClone(history),...extraFields(Number(extra)),...(shuffles.length?{shuffles:structuredClone(shuffles)}:{}),...(l.ice!==undefined?{thawed:iceOpen(result.rules)}:{}),...(l.hidden?{known:result.learned}:{})};
+ return {board:result.board,history:cloneData(history),...extraFields(Number(extra)),...(shuffles.length?{shuffles:cloneData(shuffles)}:{}),...(l.ice!==undefined?{thawed:iceOpen(result.rules)}:{}),...(l.hidden?{known:result.learned}:{})};
 }
 function validSetup(l:Level,a:{history:Move[];setup?:number;shuffles?:Shuffle[]}){
  if(a.shuffles?.some(e=>e.at<(a.setup??0)))return false;
@@ -50,7 +51,8 @@ export function validSave(value: unknown): value is Save {
     if(s.settings?.haptics!==undefined&&typeof s.settings.haptics!=='boolean')return false;
     if(s.settings?.theme!==undefined&&!isTheme(s.settings.theme))return false;
     if(!s.settings || !['sound','fast','symbols','light'].every(k=>typeof s.settings[k as keyof Settings]==='boolean'))return false;
-    if(!s.attempts || typeof s.attempts!=='object')return false;
+    // Named level keys on an array disappear when the next save is serialized.
+    if(!s.attempts || typeof s.attempts!=='object'||Array.isArray(s.attempts))return false;
     for(const [key,a] of Object.entries(s.attempts)) {
       const l=levelByKey(key); if(!l || !validBoard(a.board,levelGoals(l,a.thawed===true)) || typeof a.extra!=='boolean' || !Array.isArray(a.history))return false;
       if(a.startedAtRevision!==undefined&&(!Number.isSafeInteger(a.startedAtRevision)||a.startedAtRevision<0)||a.madeMove!==undefined&&typeof a.madeMove!=='boolean')return false;
@@ -69,34 +71,34 @@ export function validSave(value: unknown): value is Save {
     return true;
   }catch{return false;}
 }
-export function moved(s:Save,m:Move):Save {const n=structuredClone(s), a=attempt(n);a.madeMove=true; const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
- if(won(a.board,goalFor(n))){if(!n.completed.includes(levelFor(n).id))n.completed.push(levelFor(n).id);const key=activeKey(n);n.best??={};if(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a))n.best[key]={history:structuredClone(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:structuredClone(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};}
+export function moved(s:Save,m:Move):Save {const n=cloneData(s), a=attempt(n);a.madeMove=true; const result=transition(a.board,m,goalFor(n));a.board=result.board;if(levelFor(n).ice!==undefined)a.thawed=iceOpen(result.rules);a.history.push(m);if(levelFor(n).hidden)a.known=[...new Set([...(a.known??[]),...walk(levelFor(n),a.history,extraCount(a),levelGoals(levelFor(n)),a.shuffles).learned])].sort((a,b)=>a-b);n.attempts[activeKey(n)]=a;n.revision++;
+ if(won(a.board,goalFor(n))){if(!n.completed.includes(levelFor(n).id))n.completed.push(levelFor(n).id);const key=activeKey(n);n.best??={};if(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a))n.best[key]={history:cloneData(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:cloneData(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};}
  return n;}
 export const playerDidMove=(a:Attempt)=>a.madeMove===true||a.history.length>(a.setup??0);
 export function undone(s:Save):Save {
- const n=structuredClone(s),a=attempt(n),events=structuredClone(a.shuffles??[]),last=events.at(-1);
+ const n=cloneData(s),a=attempt(n),events=cloneData(a.shuffles??[]),last=lastItem(events);
  if(last?.at===a.history.length)events.pop();else if(a.history.length>(a.setup??0))a.history.pop();else return s;
  const result={...replay(levelFor(n),a.history,extraCount(a),events),...(a.setup!==undefined?{setup:a.setup}:{})};
  if(levelFor(n).hidden)result.known=[...new Set([...(a.known??[]),...(result.known??[])])].sort((a,b)=>a-b);
  result.startedAtRevision=a.startedAtRevision;result.madeMove=a.madeMove??playerDidMove(a);n.attempts[activeKey(n)]=result;n.revision++;return n;
 }
 export function restarted(s:Save):Save {
- const n=structuredClone(s),old=attempt(n),count=extraCount(old),board=clone(levelFor(n).initial);for(let i=0;i<count;i++)board.push([]);
+ const n=cloneData(s),old=attempt(n),count=extraCount(old),board=clone(levelFor(n).initial);for(let i=0;i<count;i++)board.push([]);
  n.attempts[activeKey(n)]={startedAtRevision:n.revision+1,board,history:[],...extraFields(count),...(levelFor(n).hidden?{known:[...(old.known??[])]}:{})};n.revision++;return n;
 }
 /** Legacy API remains an idempotent first entitlement for old receipts. */
-export function expanded(s:Save):Save {if(attempt(s).extra)return s;const n=structuredClone(s),a=attempt(n);a.extra=true;a.board.push([]);n.attempts[activeKey(n)]=a;n.revision++;return n;}
+export function expanded(s:Save):Save {if(attempt(s).extra)return s;const n=cloneData(s),a=attempt(n);a.extra=true;a.board.push([]);n.attempts[activeKey(n)]=a;n.revision++;return n;}
 export function offerExtra(s:Save){return levelFor(s).colors>2&&extraCount(attempt(s))<3;}
 export function displaySlots(s:Save){return attempt(s).board.length;}
 /** A numbered entitlement makes retries and delayed receipts idempotent. */
 export function grantExtra(s:Save,key:string,number=1):Save{
  const l=levelByKey(key);if(!l||l.colors<=2||!Number.isInteger(number)||number<1||number>3)throw Error('Invalid reward level');
- const n=structuredClone(s),a=n.attempts[key]??{board:clone(l.initial),history:[],extra:false};
+ const n=cloneData(s),a=n.attempts[key]??{board:clone(l.initial),history:[],extra:false};
  if(extraCount(a)>=number)return s;
  for(let i=extraCount(a);i<number;i++)a.board.push([]);Object.assign(a,extraFields(number));n.attempts[key]=a;n.revision++;return n;
 }
 export function reshuffled(s:Save,event:Shuffle):Save{
- const n=structuredClone(s),a=attempt(n);if(event.at!==a.history.length||(a.shuffles?.length??0)>=64)throw Error('Stale shuffle');
+ const n=cloneData(s),a=attempt(n);if(event.at!==a.history.length||(a.shuffles?.length??0)>=64)throw Error('Stale shuffle');
  const result=replay(levelFor(n),a.history,extraCount(a),[...(a.shuffles??[]),event]);
  result.setup=a.setup;if(levelFor(n).hidden)result.known=[...new Set([...(a.known??[]),...(result.known??[])])].sort((a,b)=>a-b);
  result.startedAtRevision=a.startedAtRevision;result.madeMove=a.madeMove??playerDidMove(a);n.attempts[activeKey(n)]=result;n.revision++;return n;
@@ -104,8 +106,8 @@ export function reshuffled(s:Save,event:Shuffle):Save{
 
 /** Recover only provable previous results; completion without a retained path earns no invented record. */
 export function migrateBest(s:Save):Save{
- const n=structuredClone(s);n.best??={};
- for(const [key,a]of Object.entries(n.attempts))if(won(a.board,levelGoals(levelByKey(key)!,a.thawed))&&(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a)))n.best[key]={history:structuredClone(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:structuredClone(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};
+ const n=cloneData(s);n.best??={};
+ for(const [key,a]of Object.entries(n.attempts))if(won(a.board,levelGoals(levelByKey(key)!,a.thawed))&&(!n.best[key]||scoreMoves(n.best[key])>scoreMoves(a)))n.best[key]={history:cloneData(a.history),...extraFields(extraCount(a)),...(a.shuffles?{shuffles:cloneData(a.shuffles)}:{}),...(a.setup!==undefined?{setup:a.setup}:{})};
  return n;
 }
 
@@ -120,10 +122,18 @@ export function seededRestart(s:Save):Save{
  return n;
 }
 
-/** Explicit map selection / Next uses the latest board; old attempts and records are archived intact. */
+/** A genuinely new attempt uses the latest board and keeps historical records. */
 export function startLatest(s:Save):Save{
  if(levelFor(s).version===levels[s.current].version)return seededRestart(s);
- const n=structuredClone(s),l=levels[n.current];
+ const n=cloneData(s),l=levels[n.current];
  n.attempts[levelKey(n.current)]={board:clone(l.initial),history:[],extra:false};
  return seededRestart(n);
+}
+
+/** The map and Next both resume the saved attempt, even on a historical layout. */
+export function enterLevel(s:Save,index:number):Save{
+ const selected={...s,current:index},existing=selected.attempts[activeKey(selected)];
+ if(!existing||won(existing.board,goalFor(selected)))return startLatest(selected);
+ if(index!==s.current)selected.revision++;
+ return selected;
 }

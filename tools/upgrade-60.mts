@@ -47,7 +47,7 @@ if(mode==='web'){
  let dir=resolve(oldPath);const mime:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2','.png':'image/png','.wav':'audio/wav'};
  const server=createServer(async(req,res)=>{try{const path=new URL(req.url!,'http://localhost').pathname,file=resolve(dir,'.'+(path==='/'?'/index.html':path));assert(file.startsWith(dir+sep));const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);}catch{res.writeHead(404);res.end();}});
  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert(addr&&typeof addr==='object');
- const browser=await chromium.launch();try{page=await browser.newPage({viewport:{width:390,height:844}});await page.goto('http://127.0.0.1:'+addr.port);
+ const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});try{page=await browser.newPage({viewport:{width:390,height:844}});await page.goto('http://127.0.0.1:'+addr.port);
   const result=await run(async()=>{dir=resolve(newPath);await page.reload();},async()=>{await page.reload();});await writeFile(evidence,JSON.stringify({mode,...result},null,2));
  }finally{await browser.close();server.closeAllConnections();server.close();}
 }else{
@@ -58,15 +58,20 @@ if(mode==='web'){
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
  let device:Awaited<ReturnType<typeof _android.devices>>[number]|undefined;
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
-  // Wait for the actual native tree first: attaching DevTools during old WebView startup
-  // can leave the selected page blank, which says nothing about an APK replacement.
-  let ready=false;
-  for(let i=0;i<8&&!ready;i++){
-   try{adb('shell','uiautomator','dump','/sdcard/water-upgrade.xml');ready=/Играть|Продолжить/.test(adb('shell','cat','/sdcard/water-upgrade.xml'));}catch{}
-   if(!ready)await new Promise(r=>setTimeout(r,500));
-  }
-  assert(ready,'Android never exposed the game home button before debugger attachment');
-  console.log('Native game home visible');const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
+  // A native accessibility dump can be empty while a WebView is animating. Wait
+  // for the game origin in the application's debugger target list *without*
+  // attaching a session to it. Still require the real home and playable controls below.
+  const pid=Number(adb('shell','pidof','-s',pkg));assert(pid>0,'Game activity must own a live process');
+  const port=adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
+  try{
+   await expect.poll(async()=>{
+    try {
+     const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)});
+     const list=await response.json() as {url:string;type:string}[];
+     return list.some(t=>t.type==='page'&&/^https?:\/\/localhost(?:[:/]|$)/.test(t.url));
+    } catch {return false;}
+   },{timeout:60000,message:'Wait for a real game document in the app process'}).toBe(true);
+  }finally{adb('forward','--remove','tcp:'+port);}
   if(!device){const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);device=devices[0];}
   const current=device;const match=()=>current.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
   await expect.poll(()=>!!match(),{timeout:45000,message:'Find WebView in the current app process'}).toBe(true);

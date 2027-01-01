@@ -1,3 +1,4 @@
+import {lastItem} from '../compat';
 import {extraCount,shuffledState,type Shuffle} from './assist';
 import {clone,transition,sealedTube,type Board,type Goals,type Move} from './rules';
 import type {Level,Attempt} from './session';
@@ -15,9 +16,9 @@ export function walk(l:Level,history:Move[],extra:boolean|number,rules?:Goals,sh
  const learn=(id:number|undefined)=>{if(id!==undefined&&masked.has(id))learned.add(id);};
  if(shuffles.length>64||shuffles.some((e,i)=>!Number.isInteger(e.at)||e.at<0||e.at>history.length||i>0&&e.at<shuffles[i-1].at))throw Error('Invalid shuffle chronology');
  let eventIndex=0;
- const shuffleAt=(at:number)=>{while(shuffles[eventIndex]?.at===at){const e=shuffles[eventIndex++];if(e.board.length<l.initial.length)throw Error('Missing vessels');const n=shuffledState(board,ids,rules,e);board=n.board;ids=n.ids;ids.forEach(t=>learn(t.at(-1)));}};
+ const shuffleAt=(at:number)=>{while(shuffles[eventIndex]?.at===at){const e=shuffles[eventIndex++];if(e.board.length<l.initial.length)throw Error('Missing vessels');const n=shuffledState(board,ids,rules,e);board=n.board;ids=n.ids;ids.forEach(t=>learn(lastItem(t)));}};
  for(let i=0;i<history.length;i++){shuffleAt(i);const m=history[i];
-  const next=transition(board,m,rules),units=ids[m.from].splice(-m.amount);ids[m.to].push(...units);if(masked.size){units.forEach(learn);learn(ids[m.from].at(-1));
+  const next=transition(board,m,rules),units=ids[m.from].splice(-m.amount);ids[m.to].push(...units);if(masked.size){units.forEach(learn);learn(lastItem(ids[m.from]));
   next.board.forEach((_,i)=>{if(sealedTube(next.board,i,next.rules))ids[i].forEach(learn);});}board=next.board;rules=next.rules;
  }
  shuffleAt(history.length);

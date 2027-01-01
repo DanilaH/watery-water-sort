@@ -2,7 +2,7 @@
 # Dedicated preview emulator; retain host observations even if the guest disconnects.
 set -euo pipefail
 mkdir -p upgrade-debug
-adb logcat -v threadtime -b crash -b system -b main -s AndroidRuntime:E ActivityManager:W chromium:E Capacitor/Console:E > upgrade-debug/android.log 2>&1 &
+adb logcat -v threadtime -b crash -b system -b main -s AndroidRuntime:E ActivityManager:W chromium:E WaterStartup:I Capacitor/Console:E > upgrade-debug/android.log 2>&1 &
 logpid=$!
 on_exit() {
   local result=$?
@@ -12,6 +12,9 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
+# sys.boot_completed can precede launcher readiness and WebView installation.
+adb shell am wait-for-broadcast-idle
+adb shell dumpsys webviewupdate > upgrade-debug/provider.txt
 adb shell wm size 540x960
 adb shell wm density 200
 adb shell input keyevent KEYCODE_WAKEUP

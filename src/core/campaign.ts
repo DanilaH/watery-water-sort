@@ -1,3 +1,4 @@
+import {cloneData} from '../compat';
 import data from './levels.json' with {type:'json'};
 import ids from './campaign.json' with {type:'json'};
 import type {Save} from './session';
@@ -14,7 +15,7 @@ export function available(s:Pick<Save,'current'|'completed'|'attempts'|'unlocked
 /** Preserve the old frontier, in-progress puzzle and records without awarding completion. */
 export function migrateCampaign(s:Save):Save{
  if(s.campaignVersion===1)return s;
- const n=structuredClone(s);n.campaignVersion=1;
+ const n=cloneData(s);n.campaignVersion=1;
  n.unlocked=data.filter((l,i)=>i===0||i===s.current||s.completed.includes(l.id)||i>0&&s.completed.includes(data[i-1].id)).map(l=>l.id);
  return n;
 }

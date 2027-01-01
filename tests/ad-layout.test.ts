@@ -19,3 +19,18 @@ test('native failure does not reject the controller update or fabricate a reserv
 });
 
 test('synchronous or asynchronous fullscreen bridge failure returns a failed result',async()=>{const {ads}=setup();bridge.show.mockImplementation(()=>{throw Error('Missing plugin')});await expect(ads.show()).resolves.toEqual({status:'failed'});bridge.show.mockRejectedValue(Error('Offline'));await expect(ads.show()).resolves.toEqual({status:'failed'});});
+
+test('fractional viewport and slot share a coordinate system and a late resize cannot update the reserve',async()=>{
+ let resize!:()=>void;
+ vi.stubGlobal('window',{addEventListener(name:string,fn:()=>void){if(name==='resize')resize=fn;}});
+ const {ads,slotStyle,appStyle,rect}=setup();
+ const viewport={width:412.19049,height:660.19049};
+ document.documentElement.getBoundingClientRect=()=>viewport as DOMRect;
+ Object.assign(rect,{x:0,y:610.19049,width:viewport.width,height:50});
+ let finish!:(result:any)=>void;bridge.banner.mockImplementation(()=>new Promise(resolve=>finish=resolve));
+ ads.banner(true);const pending=(ads as any).update();
+ expect(bridge.banner).toHaveBeenCalledWith({visible:true,slot:{...rect},viewport});
+ resize();finish({status:'reserve',heightCss:97,safeBottomCss:23});await pending;
+ expect(slotStyle.getPropertyValue('--banner-height')).toBe('');
+ expect(appStyle.getPropertyValue('--banner-safe-bottom')).toBe('');
+});

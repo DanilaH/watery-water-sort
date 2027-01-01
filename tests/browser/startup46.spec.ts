@@ -34,3 +34,42 @@ test('stalled image has a bounded startup and does not change the visible button
  try{await page.goto('/',{waitUntil:'domcontentloaded'});await ready(page);await expect(page.locator('body')).toHaveAttribute('data-gold-fallback','');const before=await skin(page);release();await page.waitForLoadState('load');expect(await skin(page)).toEqual(before);await page.locator('#home-settings').click();await expect(page.locator('dialog')).toBeVisible();}
  finally{release();}
 });
+
+test('a missing entry module exposes a working retry without touching either save slot',async({page})=>{
+ const entry=/\/(?:src\/main\.ts|assets\/index-[^/]+\.js)(?:\?.*)?$/;
+ await page.route(entry,route=>route.abort(),{times:1});
+ await page.goto('/');
+ await expect(page.locator('html')).toHaveAttribute('data-water-startup','failed:script');
+ await expect(page.locator('#startup-retry button')).toBeVisible();
+ await expect(page.locator('body')).not.toHaveAttribute('data-app-ready','');
+ const data=await page.evaluate(()=>{
+  const future=JSON.stringify({schema:99});
+  for(const key of ['water-sort-v1','water-sort-v1-backup'])localStorage.setItem(key,future);
+  return future;
+ });
+ await page.locator('#startup-retry button').click();
+ await expect(page.locator('body')).toHaveAttribute('data-app-ready','');
+ await expect(page.locator('dialog')).toBeVisible();
+ expect(await page.evaluate(()=>[localStorage.getItem('water-sort-v1'),localStorage.getItem('water-sort-v1-backup')])).toEqual([data,data]);
+});
+
+test('menu reveal does not claim a rendered scene and a late frame recovers the timeout',async({page})=>{
+ let release!:()=>void;
+ const gate=new Promise<void>(resolve=>release=resolve);
+ await page.clock.install();
+ await page.route('**/art/vfx/splash-5.webp',async route=>{await gate;await route.continue();});
+ try{
+  await page.goto('/',{waitUntil:'domcontentloaded'});
+  await ready(page);
+  await expect(page.locator('html')).toHaveAttribute('data-water-startup','loading');
+  await expect(page.locator('body')).not.toHaveAttribute('data-app-ready','');
+  await page.clock.fastForward(12001);
+  await expect(page.locator('#startup-retry button')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-water-startup','failed:timeout');
+ }finally{release();}
+ await expect(page.locator('body')).toHaveAttribute('data-app-ready','');
+ await expect(page.locator('html')).toHaveAttribute('data-water-startup','first_frame');
+ await expect(page.locator('#startup-retry')).toBeHidden();
+ await page.locator('#home-play').click();
+ await expect(page.locator('#board canvas')).toBeVisible();
+});

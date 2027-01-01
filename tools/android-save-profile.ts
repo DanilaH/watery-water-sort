@@ -7,7 +7,6 @@ import {campaign} from '../src/core/campaign';
 
 export async function profile(){
  const prefix='qa61-profile-',errors:string[]=[],samples=[];
- const store=new SaveStore({getItem:k=>localStorage.getItem(prefix+k),setItem:(k,v)=>localStorage.setItem(prefix+k,v)});
  const reset=()=>{for(const k of ['water-sort-v1','water-sort-v1-backup'])localStorage.removeItem(prefix+k);};
  try{
   let full=fresh();
@@ -18,7 +17,10 @@ export async function profile(){
    const fixture=settleEconomy(restarted({...full,current:campaign[0]}));
    if(!validSave(fixture)||fixture.completed.length!==i+1)throw Error('Invalid profile fixture '+i);
    const after=moved(fixture,levels[campaign[0]].witness[0]),ms:number[]=[];
-   reset();for(let repeat=0;repeat<16;repeat++){
+   for(let repeat=0;repeat<16;repeat++){
+    // Each repetition starts the same save afresh, without rolling back a live one.
+    reset();
+    const store=new SaveStore({getItem:k=>localStorage.getItem(prefix+k),setItem:(k,v)=>localStorage.setItem(prefix+k,v)});
     store.write(fixture);await new Promise(resolve=>setTimeout(resolve,0));
     const start=performance.now();store.write(settleEconomy(after));const elapsed=performance.now()-start;
     if(repeat)ms.push(elapsed);

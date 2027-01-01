@@ -1,10 +1,14 @@
+import ShuffleWorker from './core/shuffle.worker?worker';
+import SolverWorker from './core/solver.worker?worker';
+import StallWorker from './core/stall.worker?worker';
+import {cloneData, lastItem, newId, replaceChildren} from './compat';
 import {reconcileReceipt} from './core/receipt';
 import {playerDidMove} from './core/session';
 import {AccessibleField,colourNames} from './game/AccessibleField';
 import {reflectExploration} from './platform/exploration';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
-import {revealStartup} from './platform/startup';
+import {observeStartup,revealStartup} from './platform/startup';
 import {playerMoves} from './core/goalStart';
 import {Ads} from './platform/ads';
 import {ECONOMY,settleEconomy,ownHint,adviceKey,purchaseBoost,spendBoost,boostStock,type Boost} from './core/economy';
@@ -26,12 +30,13 @@ import './play48.css';
 import './entry53.css';
 import './pause55.css';
 import './motion56.css';
+import './webview.css';
 import {mountAmbient} from './game/Ambient';
 import {mountHomeHero} from './game/HomeHero';
 import { Sound } from './audio/sound';
 import { WaterScene } from './game/WaterScene';
 import { goalList, goalAt, isMini, iceIndex, iceOpen, moveFor, sealedTube, won, moves, type Move } from './core/rules';
-import { attempt, levels, moved, undone, seededRestart, startLatest, activeKey, levelByKey, levelFor, levelGoals, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
+import { attempt, levels, moved, undone, seededRestart, enterLevel, activeKey, levelByKey, levelFor, levelGoals, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
 import { SaveStore, NewerSave, UncertainSave } from './platform/storage';
 import {stars,targets} from './core/ratings';
 import {Rewarded,type Receipt} from './platform/rewarded';
@@ -42,6 +47,7 @@ import {renderVictoryTitle,renderResultStars,renderPotentialStars} from './game/
 import {StarReward} from './game/StarReward';
 import {totalStars,earnedStars} from './core/progress';
 import {isHard} from './core/difficulty';
+window.waterStartup?.loading();
 const touch=new TouchFeedback();
 const ads=new Ads(document.getElementById('banner-slot')!);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -55,7 +61,8 @@ let pendingNext:{id:string;source:number;key:string;next:number|undefined;ready:
 let pendingStars:{before:number;delta:number;earned:number;total:number}|undefined;
 const loaded=store.load();let state=settleEconomy(loaded.state),locked=loaded.corrupt||loaded.unavailable||!!loaded.future;
 audio.setEnabled(state.settings.sound);if(state.settings.sound)void audio.load();
-let recoveryNotice=loaded.recovered?'Откат к резервной копии':'';
+const recoveryText=(result:ReturnType<SaveStore['load']>)=>result.newerBackup?'Загружена более новая резервная копия':result.recovered?'Откат к резервной копии':'';
+let recoveryNotice=recoveryText(loaded);
 let homeHero:Awaited<ReturnType<typeof mountHomeHero>>;
 const homeHeroReady=mountHomeHero().then(hero=>{homeHero=hero;paint();});
 const scene=new WaterScene('water');
@@ -74,6 +81,8 @@ let deadRevision:number|null=null;
 const checkedPositions=new Map<string,Result['status']>();
 let stallWorker:Worker|undefined,stallTimer:number|undefined,checkingPosition:string|undefined;
 let signaledStall:string|undefined;
+let resumedAwaitingMove=false;
+let hintRevision=-1;
 const stallKey=()=>activeKey(state)+':'+positionKey(attempt(state).board,goalFor(state));
 function cancelStall(){stallWorker?.terminate();stallWorker=undefined;checkingPosition=undefined;clearTimeout(stallTimer);}
 function checkPosition(){
@@ -83,7 +92,7 @@ function checkPosition(){
  // An untouched level has an authored solution. Check changed or restored boards proactively.
  if(atHome||blockers.size||(!playerMoves(a)&&!a.shuffles?.length)||checkedPositions.has(key)||hintRoute.get(a.board,rules)||!moves(a.board,rules).length||won(a.board,rules))return;
  try{
-  const probe=new Worker(new URL('./core/stall.worker.ts',import.meta.url),{type:'module'});
+  const probe=new StallWorker();
   stallWorker=probe;checkingPosition=key;
   probe.onmessage=({data:status}:MessageEvent<Result['status']>)=>{
    if(stallWorker!==probe)return;cancelStall();
@@ -109,7 +118,7 @@ const blockers=new Set<string>();
 const analytics=new Analytics();let activeSince:number|undefined,activeMs=0;
 function measureActive(){if(activeSince!==undefined){activeMs+=performance.now()-activeSince;activeSince=undefined;}}
 function syncActive(){measureActive();if(!atHome&&!blockers.size&&!document.hidden)activeSince=performance.now();}
-function track(name:EventName,extra:Partial<EventData>={},index=state.current){const a=attempt({...state,current:index});analytics.emit(name,{attempt_id:activeKey(state,index)+':'+(a.startedAtRevision??'legacy'),level:activeKey(state,index),stage:stageNumber(index),revision:state.revision,moves:playerMoves(a),extra:a.extra,active_ms:Math.round(activeMs+(activeSince===undefined?0:performance.now()-activeSince)),...extra});}
+function track(name:EventName,extra:Partial<EventData>={},index=state.current,snapshot=state){const a=attempt({...snapshot,current:index});analytics.emit(name,{attempt_id:activeKey(snapshot,index)+':'+(a.startedAtRevision??'legacy'),level:activeKey(snapshot,index),stage:stageNumber(index),revision:snapshot.revision,moves:playerMoves(a),extra:a.extra,active_ms:Math.round(activeMs+(activeSince===undefined?0:performance.now()-activeSince)),...extra});}
 let atHome=true,rewardBusy=false,recoveringRewards=false;
 const rewarded=new Rewarded();let pendingReceipt:Receipt|undefined;
 const hasStarted=()=>Object.keys(state.attempts).length>0||state.completed.length>0;
@@ -146,10 +155,20 @@ function guidance(){
 function cancelSearch(){worker?.terminate();worker=undefined;requestId++;searching=false;}
 function clearIntent(){queued=null;scene.queuedMove=null;scene.selected=null;scene.hintMove=null;}
 function interrupt(){cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
-function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!scene.ready)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
-scene.onReady=()=>{paint();if(!completeEntry())syncLoop();};
-function block(reason:string,on:boolean){measureActive();if(on){blockers.add(reason);interrupt();}else blockers.delete(reason);audio.block([...blockers].some(x=>x!=='dialog'&&x!=='home'));paint();syncLoop();syncActive();if(!on){completePendingNext();completeEntry();checkPosition();}}
-function commit(next:Save){try{next=settleEconomy(next);store.write(next);state=next;recoveryNotice='';$('home-error').hidden=true;return true;}catch(e){track('save_error');if(e instanceof NewerSave||e instanceof UncertainSave){locked=true;if(e instanceof NewerSave)showFuture();else showReadFailure();return false;}paint();const error='Не удалось сохранить. Изменение не принято — попробуй ещё раз.';message(error,true);if(atHome&&!dialog.open){$('home-error').textContent=error;$('home-error').hidden=false;}if(dialog.open){const body=content.querySelector('.dialog-body');let note=body?.querySelector<HTMLElement>('[role=alert]');if(body&&!note){note=document.createElement('p');note.setAttribute('role','alert');body.prepend(note);}if(note)note.textContent=error;if(body)body.scrollTop=0;}return false;}}
+let rendered=false;
+function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!rendered)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
+// Asset completion can run outside the frame loop. Let Phaser draw the scene
+// once before putting the board to sleep behind the home screen.
+const firstFrame=new Promise<void>(resolve=>{
+ scene.onReady=()=>{
+  scene.events.once(Phaser.Scenes.Events.RENDER,()=>game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
+   rendered=true;syncLoop();resolve();
+  }));
+  paint();completeEntry();
+ };
+});
+function block(reason:string,on:boolean){measureActive();if(on){blockers.add(reason);interrupt();}else blockers.delete(reason);touch.blocked=blockers.size>0;audio.block([...blockers].some(x=>x!=='dialog'&&x!=='home'));paint();syncLoop();syncActive();if(!on){completePendingNext();completeEntry();checkPosition();}}
+function commit(next:Save){try{next=settleEconomy(next);store.write(next);state=next;recoveryNotice='';$('home-error').hidden=true;return true;}catch(e){track('save_error',{reason:e instanceof NewerSave?'future':e instanceof UncertainSave?'uncertain':'write'});if(e instanceof NewerSave||e instanceof UncertainSave){locked=true;if(e instanceof NewerSave)showFuture();else showReadFailure();return false;}paint();const error='Не удалось сохранить. Изменение не принято — попробуй ещё раз.';message(error,true);if(atHome&&!dialog.open){$('home-error').textContent=error;$('home-error').hidden=false;}if(dialog.open){const body=content.querySelector('.dialog-body');let note=body?.querySelector<HTMLElement>('[role=alert]');if(body&&!note){note=document.createElement('p');note.setAttribute('role','alert');body.prepend(note);}if(note)note.textContent=error;if(body)body.scrollTop=0;}return false;}}
 const BOOST_UI={
  hint:{id:'hint',badge:'hint-count',pack:'3 подсказки хода',action:'Подсказать ход'},
  shuffle:{id:'shuffle',badge:'shuffle-count',pack:'3 перемешивания',action:'Перемешать'},
@@ -195,7 +214,11 @@ function paint(){
  $('continue').hidden=!finished;
  const noticeKey=dead?stallKey():undefined;
  if(!scene.busy&&!blockers.size&&!atHome&&noticeKey!==signaledStall){
-  signaledStall=noticeKey;if(dead)scene.stallReaction();
+  signaledStall=noticeKey;
+  if(dead){
+   scene.stallReaction();
+   track('stall_detected',{status:moves(a.board,goalFor(state)).length?'unsolvable':'no_moves',reason:state.revision===hintRevision?'hint':'play'});
+  }
  }
  $('rescue').hidden=!dead;$('notice-restart').hidden=!dead;
  $('notice').classList.toggle('is-stuck',dead);
@@ -218,7 +241,7 @@ function paint(){
 }
 function paintBoost(kind:Boost,count:number,options:{hidden?:boolean;price?:boolean;label?:string}={}){
  const ui=BOOST_UI[kind],button=$(ui.id),badge=$(ui.badge),showPrice=count===0&&options.price!==false;
- badge.hidden=!!options.hidden;badge.classList.toggle('is-price',showPrice&&!badge.hidden);badge.replaceChildren();
+ badge.hidden=!!options.hidden;badge.classList.toggle('is-price',showPrice&&!badge.hidden);replaceChildren(badge);
  if(showPrice){const coin=document.createElement('i');coin.className='coin-icon';coin.setAttribute('aria-hidden','true');const price=document.createElement('strong');price.textContent=String(ECONOMY.packPrice);badge.append(coin,price);}
  else badge.textContent=String(count);
  const label=options.label??(options.hidden&&kind==='tube'?'Все 3 колбы уже добавлены':showPrice?`Купить ${ui.pack} за ${ECONOMY.packPrice} монет`:ui.action);
@@ -235,7 +258,7 @@ function dismissPanel(){if(rewardBusy||interstitialBusy||locked||!panelBack)clos
 let opener:DOMRect|undefined;
 const uiClicks=new WeakSet<Event>();
 function enterPanel(origin:DOMRect|undefined,duration:number,pack=false){
- content.getAnimations().forEach(a=>a.cancel());if(reduced.matches)return;
+ content.getAnimations?.().forEach(a=>a.cancel());if(reduced.matches)return;
  const r=content.getBoundingClientRect(),limit=(n:number)=>Math.max(-18,Math.min(18,n*.14));
  const x=origin?limit(origin.x+origin.width/2-r.x-r.width/2):0;
  const y=origin?limit(origin.y+origin.height/2-r.y-r.height/2):8;
@@ -245,7 +268,7 @@ function enterPanel(origin:DOMRect|undefined,duration:number,pack=false){
 }
 function modal(title:string,description:string,buttons:{label:string;action:()=>void;primary?:boolean}[],back?:()=>void){
  panelBack=back;entryRequest=undefined;pendingNext=undefined;
- block('dialog',true);parkControls();content.replaceChildren();dialog.classList.remove('compact-pause','pack-dialog','rescue-dialog','game-pause');
+ block('dialog',true);parkControls();replaceChildren(content);dialog.classList.remove('compact-pause','pack-dialog','rescue-dialog','game-pause');
  const header=document.createElement('header');header.className='dialog-header';
  const h=document.createElement('h2');h.textContent=title;h.tabIndex=-1;header.append(h);
  const x=document.createElement('button');x.className='dialog-close gel-button';x.textContent=back?'‹':'×';x.setAttribute('aria-label',back?'Назад':'Закрыть');x.onclick=dismissPanel;x.hidden=locked;header.append(x);
@@ -262,10 +285,11 @@ function completeEntry(){
 function activateGame(reason='resume'){
  if(!scene.ready){entryRequest=reason;atHome=true;dialog.close();parkControls();blockers.delete('dialog');block('home',true);return;}
  entryRequest=undefined;atHome=false;dialog.close();parkControls();blockers.delete('dialog');blockers.delete('home');
- audio.block(blockers.size>0);paint();scene.reveal();checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();track(playerMoves(attempt(state))?'level_resume':'level_start',{reason});
+ audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');resumedAwaitingMove=!!playerMoves(attempt(state));checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();track(playerMoves(attempt(state))?'level_resume':'level_start',{reason});
 }
 function resumeGame(){
  if(locked)return;
+ analytics.boot('play');
  // Persist the first start too, so returning without moves still says Continue.
  if(!state.attempts[activeKey(state)]&&!commit(seededRestart(state)))return;
  activateGame();
@@ -275,11 +299,14 @@ function showHome(){
  track('level_leave',{reason:'home'});measureActive();activeMs=0;atHome=true;dialog.close();parkControls();blockers.delete('dialog');block('home',true);message(guidance());$('home-play').focus({preventScroll:true});
 }
 function switchLevel(index:number,reason='select'){
- if(index<0||index>=levels.length)return;pendingNext=undefined;
- measureActive();track('level_leave',{reason});interrupt();const selected={...state,current:index},existing=selected.attempts[activeKey(selected)];
- const unfinished=reason==='select'&&existing&&!won(existing.board,goalFor(selected));
- const n=unfinished?selected:startLatest(selected);
- if(commit(n)){activeMs=0;hintRoute.clear();activateGame(reason);if(reason==='next'&&!atHome)easeField(.42,160);return true;}return false;
+ if(locked||index<0||index>=levels.length)return;pendingNext=undefined;
+ const source=state;
+ measureActive();interrupt();
+ if(!commit(enterLevel(source,index))){syncActive();return false;}
+ track('level_leave',{reason},source.current,source);
+ activeMs=0;hintRoute.clear();activateGame(reason);
+ if(reason==='next'&&!atHome)easeField(.42,160);
+ return true;
 }
 function restart(){pendingNext=undefined;const n=seededRestart(state);if(commit(n)){track('level_restart');measureActive();activeMs=0;interrupt();hintRoute.clear();activateGame('restart');message(guidance());}}
 function drainQueue(){if(!queued)return;const q=queued;clearIntent();const m=moveFor(attempt(state).board,q.from,q.to,goalFor(state));if(m)accept(m,true);}
@@ -288,7 +315,12 @@ function accept(m:Move,acknowledged=false){
  cancelSearch();const before=attempt(state).board,beforeStars=totalStars(state),beforeRules=goalFor(state),beforeKnowledge=knowledgeFor(state);const first=!state.completed.includes(levelFor(state).id),next=moved(state,m);
  if(won(attempt(next).board,goalFor(next))&&!next.completed.includes(levels[next.current].id))next.completed.push(levels[next.current].id);
  const beforeCoins=state.wallet!.coins;
+ const followed=scene.hintMove?.from===m.from&&scene.hintMove.to===m.to;
  const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
+ analytics.boot('move');
+ if(followed){hintRevision=state.revision;track('hint_applied');}
+ if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move');
+ resumedAwaitingMove=false;
  fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
  if(firstMove)track('attempt_first_move');
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
@@ -299,7 +331,7 @@ function accept(m:Move,acknowledged=false){
 }
 scene.onTap=(i)=>{
  if(locked||blockers.size||mixActive||scene.arranging||won(attempt(state).board,goalFor(state)))return;
- if(i!==null)recoveryNotice='';
+ if(i!==null){analytics.boot('tap');recoveryNotice='';}
  if(searching){cancelSearch();paint();}audio.prime();
  if(i===null){if(scene.selected!==null)haptic();clearIntent();message(guidance());return;}
  const board=attempt(state).board;if(i>=board.length)return;
@@ -346,8 +378,8 @@ scene.onComplete=()=>{
 };
 function undo(){
  pendingNext=undefined;
- const a=attempt(state),m=a.history.at(-1);if(playerMoves(a)===0)return;
- if(a.shuffles?.at(-1)?.at===a.history.length){interrupt();if(commit(undone(state))){hintRoute.clear();scene.reveal();paint();checkPosition();message(guidance());audio.undo();}return;}if(!m)return;const before=a.board,beforeKnowledge=knowledgeFor(state);
+ const a=attempt(state),m=lastItem(a.history);if(playerMoves(a)===0)return;
+ if(lastItem(a.shuffles)?.at===a.history.length){interrupt();if(commit(undone(state))){hintRoute.clear();scene.reveal();paint();checkPosition();message(guidance());audio.undo();}return;}if(!m)return;const before=a.board,beforeKnowledge=knowledgeFor(state);
  interrupt();if(commit(undone(state))){fieldAccess.announce('Ход отменён.');track('undo');hintRoute.clear();kind='undo';lastMove=null;scene.setBoard(attempt(state).board);
   if(goalAt(goalFor(state),m.to)){scene.land(m.from,m.amount);scene.land(m.to,m.amount);}else scene.animate(before,{from:m.to,to:m.from,amount:m.amount,color:m.color},true,beforeKnowledge);
   audio.undo();paint();checkPosition();message(guidance());}
@@ -373,23 +405,23 @@ function completePendingNext(){
  if(opened)track('next_open',{transition_id:request.id,source_stage:request.source,destination:request.next===undefined?'map':String(stageNumber(request.next))});
 }
 async function continueAfterWin(){
- const id=pendingNext?.id??crypto.randomUUID();
+ const id=pendingNext?.id??newId();
  track('next_input',{transition_id:id});
  const reason=pendingNext?'pending':interstitialBusy||rewardBusy?'ad':locked?'storage':blockers.size?'blocked':!won(attempt(state).board,goalFor(state))?'unfinished':'';
  if(reason){track('next_decision',{transition_id:id,reason});if(pendingNext)completePendingNext();return;}
  const index=state.current,next=continuation(state),key=activeKey(state,index),now=Date.now();
- track('next_tap');
+ track('next_tap',{transition_id:id});
  const tutorialDone=levels.slice(0,2).every(l=>state.completed.includes(l.id));
  let after=state.wallet!.adAfter??0,attemptAfter=state.wallet!.adAttemptAfter??0;
- if(after>now+60000||attemptAfter>now+60000){const n=structuredClone(state);n.wallet!.adAfter=after=Math.min(after,now+60000);n.wallet!.adAttemptAfter=attemptAfter=Math.min(attemptAfter,now+60000);n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
+ if(after>now+60000||attemptAfter>now+60000){const n=cloneData(state);n.wallet!.adAfter=after=Math.min(after,now+60000);n.wallet!.adAttemptAfter=attemptAfter=Math.min(attemptAfter,now+60000);n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
  const showAd=ads.native&&stageNumber(index)>=5&&tutorialDone&&now>=after&&now>=attemptAfter;
- if(showAd){const n=structuredClone(state);n.wallet!.adAttemptAfter=now+60000;n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
+ if(showAd){const n=cloneData(state);n.wallet!.adAttemptAfter=now+60000;n.revision++;if(!commit(n)){track('next_decision',{transition_id:id,reason:'save_error'});return;}}
  track('next_decision',{transition_id:id,reason:showAd?'show_ad':'direct'});
  const request={id,source:stageNumber(index),key,next,ready:!showAd};pendingNext=request;
  if(showAd){
-  interstitialBusy=true;block('interstitial',true);track('interstitial_request');
-  try{const r=await ads.show();track('interstitial_result',{status:r.status},index);if(r.status==='shown'||r.status==='returned'){const n=structuredClone(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}}
-  catch{track('interstitial_result',{status:'failed'},index);}
+  interstitialBusy=true;block('interstitial',true);track('interstitial_request',{transition_id:id});
+  try{const r=await ads.show();track('interstitial_result',{status:r.status,transition_id:id},index);if(r.status==='shown'||r.status==='returned'){const n=cloneData(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}}
+  catch{track('interstitial_result',{status:'failed',transition_id:id},index);}
   finally{if(pendingNext===request)request.ready=true;interstitialBusy=false;block('interstitial',false);}
  }
  completePendingNext();
@@ -406,7 +438,7 @@ function requestHint(){
  cancelSearch();const id=++requestId,revision=state.revision;searching=true;paint();message('Ищу продолжение…');
  const failed=()=>{if(id!==requestId)return;cancelSearch();paint();track('hint_result',{status:'ERROR'});message('Подсказка недоступна. Можно продолжить или отменить ход.');};
  try{
-  worker=new Worker(new URL('./core/solver.worker.ts',import.meta.url),{type:'module'});
+  worker=new SolverWorker();
   worker.onmessage=(event:MessageEvent<{result:Result;revision:number;requestId:number}>)=>{
    if(event.data.requestId!==id||event.data.revision!==state.revision)return;
    const result=event.data.result;cancelSearch();paint();
@@ -424,7 +456,16 @@ const ackInFlight=new Set<string>();
 function acknowledge(token:string){
  if(ackInFlight.has(token))return;
  ackInFlight.add(token);
- void rewarded.ack(token).catch(()=>{}).finally(()=>ackInFlight.delete(token));
+ // Never overlap unresolved RPCs. Retry only an explicit rejection and only
+ // while the exact token is still present in the authoritative save.
+ const send=async(attempt:number)=>{
+  if(!locked&&!rewardsDisposed&&state.wallet!.receipts.includes(token)){
+   try{await rewarded.ack(token);}
+   catch{if(attempt<2){setTimeout(()=>{void send(attempt+1);},1000<<attempt);return;}}
+  }
+  ackInFlight.delete(token);
+ };
+ void send(0);
 }
 function applyReceipt(receipt:Receipt){
  if(locked)return 'retry';
@@ -433,6 +474,7 @@ function applyReceipt(receipt:Receipt){
  if(effect.state!==state&&!commit(effect.state))return 'retry';
  if(effect.granted==='coins')track('reward_granted',{reason:'coins',amount:ECONOMY.adCoins,balance:state.wallet!.coins});
  else if(effect.granted){const l=levelByKey(effect.granted)!;track('reward_granted',{level:effect.granted},levels.findIndex(v=>v.id===l.id));}
+ if(pendingReceipt?.token===receipt.token)pendingReceipt=undefined;
  acknowledge(receipt.token);return 'saved';
 }
 function askExtra(){
@@ -451,10 +493,33 @@ $('star-target').onclick=()=>{
  }
  body.append(rules);
 };
+function deliverReceipts(receipts:Receipt[]){
+ if(locked||rewardsDisposed)return;
+ const before=state;
+ for(const r of receipts){
+  if(applyReceipt(r)==='retry'){
+   if(r.level.startsWith('coins:'))pendingReceipt=r;
+   break;
+  }
+ }
+ if(state===before||locked)return;
+ paint();
+ // Keep an already open offer honest when a late earned callback arrives.
+ // Do not reopen a dialog after the player has returned to the board.
+ const offer=content.querySelector<HTMLElement>('.coin-offer');
+ const gained=state.wallet!.coins-before.wallet!.coins;
+ if(offer&&dialog.open&&!rewardBusy&&gained>0){
+  const totals=offer.querySelectorAll('.coin-offer-totals strong');
+  totals[0].textContent=String(state.wallet!.coins);
+  totals[1].textContent=String(state.wallet!.coins+ECONOMY.adCoins);
+  const note=offer.parentElement!.querySelector('p')??document.createElement('p');
+  note.textContent=`+${gained} монет начислено.`;offer.after(note);
+ }
+}
 async function recoverRewards(){
  if(locked||rewardBusy||recoveringRewards)return;
  recoveringRewards=true;
- try{const receipts=await rewarded.pending();const before=state;for(const r of receipts){if(applyReceipt(r)==='retry'){if(r.level.startsWith('coins:'))pendingReceipt=r;break;}}if(state!==before)paint();}
+ try{deliverReceipts(await rewarded.pending());}
  catch{/* The journal remains authoritative; the next foreground retries. */}
  finally{recoveringRewards=false;}
 
@@ -484,7 +549,7 @@ function menu(){
   b.setAttribute('aria-label',`Уровень ${stageNumber(i)}${l.goals?', две большие колбы':l.goal?', большая бутылка':''}${l.mini!==undefined?', мини-колба':''}${l.ice!==undefined?', лёд':''}${l.hidden?', скрытые слои':''}${done?', пройден':!available?', закрыт':''}`);
   const earned=earnedStars(state,i);if(available&&isHard(i)){const difficulty=document.createElement('small');difficulty.className='level-hard';difficulty.textContent='Сложный';b.append(difficulty);}
 
-  const mark=document.createElement('small');mark.className='level-stars';mark.replaceChildren(...Array.from({length:3},(_,index)=>{const star=document.createElement('span');star.className='map-star';star.dataset.filled=String(index<earned);star.textContent=index<earned?'★':'☆';star.setAttribute('aria-hidden','true');return star;}));mark.setAttribute('aria-label',`${earned} из 3 звёзд`);if(done)b.append(mark);else if(i===state.current){const label=document.createElement('small');label.className='map-current';label.textContent='Текущий';b.append(label);}b.onclick=()=>switchLevel(i);grid.append(b);
+  const mark=document.createElement('small');mark.className='level-stars';replaceChildren(mark,...Array.from({length:3},(_,index)=>{const star=document.createElement('span');star.className='map-star';star.dataset.filled=String(index<earned);star.textContent=index<earned?'★':'☆';star.setAttribute('aria-hidden','true');return star;}));mark.setAttribute('aria-label',`${earned} из 3 звёзд`);if(done)b.append(mark);else if(i===state.current){const label=document.createElement('small');label.className='map-current';label.textContent='Текущий';b.append(label);}b.onclick=()=>switchLevel(i);grid.append(b);
  });body.append(grid);
  const current=grid.querySelector<HTMLElement>('[aria-current="step"]');
  if(current)body.scrollTop+=current.getBoundingClientRect().top-body.getBoundingClientRect().top-(body.clientHeight-current.offsetHeight)/2;
@@ -508,13 +573,13 @@ function preferences(){
  const body=modal('Настройки','',[],atHome?undefined:settings);dialog.classList.add('compact-pause');
  for(const [key,label]of Object.entries({sound:'Звуки',haptics:'Вибрация',fast:'Быстрое переливание',symbols:'Символы на цветах'})){
   const row=document.createElement('label');row.className='setting';const text=document.createElement('span');text.textContent=label;const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.checked=state.settings[key as keyof typeof state.settings]!==false;
-  input.onchange=()=>{const n=structuredClone(state);n.settings[key as 'sound'|'haptics'|'fast'|'symbols']=input.checked;if(commit(n)){paint();audio.ui();haptic('ui');}else input.checked=!input.checked;};row.append(text,input);body.append(row);
+  input.onchange=()=>{const n=cloneData(state);n.settings[key as 'sound'|'haptics'|'fast'|'symbols']=input.checked;if(commit(n)){paint();audio.ui();haptic('ui');}else input.checked=!input.checked;};row.append(text,input);body.append(row);
  }
  const themes=document.createElement('fieldset');themes.className='theme-picker';const legend=document.createElement('legend');legend.textContent='Оформление';themes.append(legend);
  const choices=document.createElement('div');choices.className='theme-options';
  const selected=()=>{for(const b of choices.querySelectorAll<HTMLButtonElement>('button'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice===themeFor(state.settings).id));};
  for(const theme of THEMES){const b=document.createElement('button');b.type='button';b.dataset.themeChoice=theme.id;b.textContent=theme.name;b.title=theme.name;b.setAttribute('aria-label',theme.name);b.style.setProperty('--swatch',theme.color);
-  b.onclick=()=>{const n=structuredClone(state);n.settings.theme=theme.id;n.settings.light=theme.light;if(commit(n)){paint();selected();}};choices.append(b);
+  b.onclick=()=>{const n=cloneData(state);n.settings.theme=theme.id;n.settings.light=theme.light;if(commit(n)){paint();selected();}};choices.append(b);
  }
  themes.append(choices);body.append(themes);selected();
  if(ads.native)void ads.bannerDiagnostics?.().then(text=>{
@@ -554,8 +619,9 @@ function syncField(){if(!game)return;const width=$('board').clientWidth,visible=
  scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
 }
 let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;interrupt();}paint();});observer.observe($('board'));
-function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground');block('native',!isActive);if(isActive){message(guidance());ads.prepare();void recoverRewards();}}
+function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground',{transition_id:pendingNext.id});block('native',!isActive);if(isActive){message(guidance());ads.prepare();void recoverRewards();}}
 if(Capacitor.isNativePlatform()){
+ void App.addListener('resume',()=>touch.refresh());
  void App.addListener('appStateChange',({isActive})=>onNativeActivity(isActive));
  void App.addListener('backButton',()=>{if(dialog.open)dismissPanel();else if(!atHome)settings();else void App.exitApp();});
 }
@@ -578,7 +644,7 @@ function beginShuffle(){
  const body=modal('Перемешиваем…','Подбираем решаемую позицию',[{label:'Отмена',action:()=>{cancelAssist();close();}}]);const id=++assistRequestId;
  const fail=()=>{if(id!==assistRequestId)return;cancelAssist();track('shuffle_result',{status:'UNKNOWN'});modal('Перемешивание не применено','Не удалось подобрать новую позицию. Заряд сохранён. Можно отменить ход или добавить колбу.',[{label:'Понятно',primary:true,action:close}]);};
  try{
-  assistWorker=new Worker(new URL('./core/shuffle.worker.ts',import.meta.url),{type:'module'});
+  assistWorker=new ShuffleWorker();
   assistWorker.onmessage=({data}:{data:{revision:number;event?:Shuffle}})=>{
    if(id!==assistRequestId||!assistWorker||data.revision!==state.revision||revision!==state.revision)return;
    const canvas=$('board').querySelector('canvas'),veil=document.createElement('img');try{if(canvas){const sample=document.createElement('canvas');sample.width=32;sample.height=32;const context=sample.getContext('2d')!;context.drawImage(canvas,0,0,32,32);if(context.getImageData(0,0,32,32).data.some((v,i)=>i%4===3&&v>8))veil.src=canvas.toDataURL();}}catch{}
@@ -601,6 +667,7 @@ $('shuffle').onclick=askShuffle;
 $('board').addEventListener('pointerdown',e=>{if(e.target===$('board'))scene.onTap(null);});
 
 block('home',true);message(guidance());
+track('save_load',{status:loaded.future?'future':loaded.corrupt?'corrupt':loaded.unavailable?'unavailable':loaded.recovered?'backup':hasStarted()?'existing':'empty'});
 if(loaded.recovered){track('save_recovered');message(guidance());}
 function startupIssue(){
  if(loaded.future){showFuture();return;}
@@ -612,15 +679,20 @@ function showReadFailure(){modal('Прогресс недоступен','Не �
  const retry=store.load();
  if(retry.future){locked=true;showFuture();return;}
  if(retry.unavailable){showReadFailure();return;}
- state=settleEconomy(retry.state);locked=retry.corrupt;recoveryNotice=retry.recovered?'Откат к резервной копии':'';
+ state=settleEconomy(retry.state);locked=retry.corrupt;recoveryNotice=recoveryText(retry);
  if(retry.corrupt){showCorrupt();return;}
  interrupt();close();scene.reveal();void recoverRewards();
  }}]);}
 function showCorrupt(){modal('Сохранение повреждено','Основная и резервная копии не читаются. Начать заново можно только после подтверждения.',[{label:'Начать заново',action:()=>{if(commit(state)){locked=false;close();}}}]);}
+let rewardsDisposed=false;
+const stopReceipts=rewarded.observe?.(receipt=>deliverReceipts([receipt]));
+window.addEventListener('pagehide',event=>{
+ if(event.persisted===false){rewardsDisposed=true;stopReceipts?.();}
+});
 startupIssue();
 if(!locked)void recoverRewards();
 
-function postRewardCooldown(){const n=structuredClone(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}
+function postRewardCooldown(){const n=cloneData(state);n.wallet!.adAfter=Date.now()+60000;n.revision++;commit(n);}
 function hintShop(){offerPack('hint');}
 function offerPack(kind:Boost,afterAd=false){
  if(state.wallet!.coins<ECONOMY.packPrice){coinShop('',kind);return;}
@@ -666,14 +738,16 @@ async function watchForCoins(kind?:Boost){
  rewardBusy=true;block('reward',true);
  const footer=content.querySelector('.dialog-actions'),cta=footer?.querySelector<HTMLButtonElement>('button');
  if(cta){cta.disabled=true;cta.textContent=pendingReceipt?'Сохраняем награду…':'Загружаем рекламу…';cta.setAttribute('aria-busy','true');}
- if(footer&&!pendingReceipt){const cancel=document.createElement('button');cancel.className='gel-button';cancel.textContent='Отменить';cancel.onclick=()=>{cancel.disabled=true;void rewarded.cancel().catch(()=>{cancel.disabled=false;});};footer.append(cancel);}
+ if(footer&&!pendingReceipt){const cancel=document.createElement('button');cancel.className='gel-button';cancel.textContent='Отменить';cancel.onclick=()=>{void rewarded.cancel().catch(()=>{});};footer.append(cancel);}
  let credited=false;
  let notice='Реклама пока недоступна. Попробуй позже.',cooldown=false;
  try{
   if(pendingReceipt){if(applyReceipt(pendingReceipt)!=='saved'){notice='Награда ожидает сохранения. Повторный просмотр не нужен.';return;}pendingReceipt=undefined;credited=true;notice='Предыдущая награда сохранена. Повторный просмотр не нужен.';return;}
-  if(!state.wallet!.adOrder){const n=structuredClone(state);n.wallet!.adOrder=`coins:${crypto.randomUUID()}`;n.revision++;if(!commit(n)){notice='Не удалось сохранить предложение. Реклама не запущена.';return;}}
+  if(!state.wallet!.adOrder){const n=cloneData(state);n.wallet!.adOrder=`coins:${newId()}`;n.revision++;if(!commit(n)){notice='Не удалось сохранить предложение. Реклама не запущена.';return;}}
   const order=state.wallet!.adOrder!;track('reward_request',{reason:'coins'});const r=await rewarded.request(order);cooldown=r.wasShown===true||r.status==='rewarded';track('reward_result',{reason:'coins',status:r.status});
   if(r.status==='rewarded'&&r.receipt?.level===order){pendingReceipt=r.receipt;if(applyReceipt(pendingReceipt)==='saved'){pendingReceipt=undefined;credited=true;notice=`+${ECONOMY.adCoins} монет начислено.`;}else notice='Награда получена и ожидает сохранения. Повторный просмотр не нужен.';}
+  // A durable event can beat the original request's terminal response.
+  else if(!state.wallet!.adOrder){credited=true;notice=`+${ECONOMY.adCoins} монет начислено.`;}
   else if(r.status==='journal_pending')notice='Награда ожидает сохранения. Повторный просмотр не нужен.';
   else if(r.status==='closed')notice='Просмотр не завершён. Монеты не начислены.';
  }catch{/* Persisted offers and native receipts remain available for retry/recovery. */}
@@ -681,4 +755,4 @@ async function watchForCoins(kind?:Boost){
 }
 
 // Reveal only after synchronous startup has bound controls and restored the theme.
-void revealStartup(homeHeroReady);
+void observeStartup(revealStartup(homeHeroReady),firstFrame);

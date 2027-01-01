@@ -84,3 +84,41 @@ test('unrecognized native entitlement stays pending without starving a later val
  await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return [{token:'future',level:'tube:water-999@1:1'},{token:'coins',level:'coins:ordinary'}]}async ack(t){(window.ackAudit??=[]).push(t)}}`}));
  await open(page,fresh());await expect(page.locator('#coins')).toHaveText('80');expect(await page.evaluate(()=>(window as any).ackAudit)).toEqual(['coins']);
 });
+
+test('a late earned event reconciles a closed offer once and retries only a rejected ack',async({page})=>{
+ await page.route('**/src/platform/rewarded.ts',route=>route.fulfill({contentType:'application/javascript',body:`export class Rewarded{
+  pending(){return new Promise(()=>{})}
+  observe(fn){window.emit61=fn}
+  async request(level){window.receipt61={token:'late-reward',level};return {status:'closed'}}
+  async ack(token){
+   const save=JSON.parse(localStorage.getItem('water-sort-v1'));
+   (window.acks61??=[]).push([token,save.wallet.coins]);
+   if(window.acks61.length===1)throw Error('Temporary native error');
+   return new Promise(()=>{});
+  }
+ }`}));
+ await open(page,fresh());await page.locator('#wallet').click();await coinButton(page).click();
+ await expect(page.locator('.dialog-body')).toContainText('не завершён');
+ const earn=()=>page.evaluate(()=>{const w=window as any;w.emit61(w.receipt61);w.emit61(w.receipt61);});
+ await earn();await expect(page.locator('.shop-balance strong')).toHaveText('80');
+ await expect(page.locator('.dialog-body')).toContainText('+80 монет начислено');
+ await page.locator('.dialog-close').click();await expect(page.locator('body')).toHaveAttribute('data-game-paused','false');
+ await expect.poll(()=>page.evaluate(()=>(window as any).acks61)).toEqual([['late-reward',80],['late-reward',80]]);
+ await earn();expect((await saved(page)).wallet).toMatchObject({coins:80,receipts:['late-reward']});
+ await expect(page.locator('dialog')).toBeHidden();expect(await page.evaluate(()=>(window as any).acks61.length)).toBe(2);
+});
+
+test('a premature cancel remains usable if rewarded show returns without any SDK callback',async({page})=>{
+ await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{
+  async pending(){return []}
+  request(){window.requests61=(window.requests61||0)+1;return new Promise(r=>window.release61=r)}
+  async cancel(){}
+  async reconcile(){if(window.canReturn61)window.release61({status:'closed'})}
+ }`}));
+ await open(page,fresh());await page.locator('#wallet').click();await coinButton(page).click();
+ const cancel=page.getByRole('button',{name:'Отменить',exact:true});await cancel.click();
+ await expect(cancel).toBeEnabled();await page.evaluate(()=>(window as any).canReturn61=true);await cancel.click();
+ await expect(page.locator('.dialog-body')).toContainText('Монеты не начислены');
+ await page.locator('.dialog-close').click();await expect(page.locator('body')).toHaveAttribute('data-game-paused','false');
+ expect(await page.evaluate(()=>(window as any).requests61)).toBe(1);expect((await saved(page)).wallet!.coins).toBe(0);
+});

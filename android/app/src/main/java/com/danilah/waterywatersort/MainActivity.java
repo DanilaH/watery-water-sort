@@ -6,18 +6,31 @@ import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    WaterStartup startup;
     private boolean darkTopIcons=false,darkBottomIcons=false;
     void setSurfaceIcons(boolean top, boolean bottom){darkTopIcons=top;darkBottomIcons=bottom;styleNavigationBar();}
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        startup = new WaterStartup(this);
+        bridgeBuilder.addWebViewListener(startup);
         registerPlugin(WaterSurfacePlugin.class);
         registerPlugin(FeelHapticsPlugin.class);
         registerPlugin(WaterRewardedPlugin.class);
         registerPlugin(WaterAdsPlugin.class);
         registerPlugin(WaterAnalyticsPlugin.class);
-        super.onCreate(savedInstanceState);
+        try {
+            super.onCreate(savedInstanceState);
+        } catch (RuntimeException | LinkageError error) {
+            startup.fail("bridge_init");
+            throw error;
+        }
+        if (getBridge() == null) startup.fail("webview_missing");
         styleNavigationBar();
     }
+
+    @Override public void onResume() { super.onResume(); startup.resume(); }
+    @Override public void onPause() { startup.pause(); super.onPause(); }
+    @Override public void onDestroy() { startup.destroy(); super.onDestroy(); }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {

@@ -1,3 +1,4 @@
+import {lastItem} from '../compat';
 import Phaser from 'phaser';
 import type {KnowledgeView} from '../core/knowledge';
 import {drawIce} from './Ice';
@@ -20,7 +21,7 @@ type Particle={x:number;y:number;vx:number;vy:number;life:number;age:number;colo
 const blend=(a:number,b:number,t:number)=>Phaser.Display.Color.GetColor(
   ((a>>16)&255)*(1-t)+((b>>16)&255)*t,((a>>8)&255)*(1-t)+((b>>8)&255)*t,(a&255)*(1-t)+(b&255)*t);
 function clipX(poly:Point[],x:number,right:boolean):Point[]{return clip(poly.map(p=>({x:p.y,y:p.x})),x,right).map(p=>({x:p.y,y:p.x}));}
-function grouped(tube:number[]):Layer[]{const out:Layer[]=[];for(const color of tube){const prev=out.at(-1);if(prev?.color===color)prev.amount++;else out.push({color,amount:1});}return out;}
+function grouped(tube:number[]):Layer[]{const out:Layer[]=[];for(const color of tube){const prev=lastItem(out);if(prev?.color===color)prev.amount++;else out.push({color,amount:1});}return out;}
 export class WaterScene extends Phaser.Scene {
   private layoutKey='';
   private layoutCache:ReturnType<typeof layout>=[];
@@ -54,7 +55,7 @@ export class WaterScene extends Phaser.Scene {
   private layers(tube:number[],ids:number[]|undefined,now:number):Layer[]{
     if(!ids||!this.knowledge)return grouped(tube);
     const out:Layer[]=[];
-    tube.forEach((color,d)=>{const id=ids[d],start=this.reveals.get(id),reveal=!this.known.has(id)?0:start===undefined?1:this.reduced?Number(now>=start):smooth((now-start)/280),previous=out.at(-1);
+    tube.forEach((color,d)=>{const id=ids[d],start=this.reveals.get(id),reveal=!this.known.has(id)?0:start===undefined?1:this.reduced?Number(now>=start):smooth((now-start)/280),previous=lastItem(out);
       if(reveal===1&&previous?.color===color&&previous.reveal===1)previous.amount++;
       else out.push({color,amount:1,reveal});
     });return out;
@@ -255,7 +256,7 @@ export class WaterScene extends Phaser.Scene {
     }
     const total=layers.reduce((v,l)=>v+l.amount,0);
     const bounds={lo:Math.min(...poly.map(p=>p.x)),hi:Math.max(...poly.map(p=>p.x))},fractions=[0];
-    for(const l of layers)fractions.push(fractions.at(-1)!+l.amount/capacity*LIQUID_FILL);
+    for(const l of layers)fractions.push(lastItem(fractions)!+l.amount/capacity*LIQUID_FILL);
     const displacement=this.surfaceWave(index,now,total/capacity*h*LIQUID_FILL,h)*(1-smooth(Math.abs(angle)/.12)),mesh=Math.abs(displacement)>.002?liquidMesh(poly,fractions,displacement,h):undefined;
     const boundaries=mesh?.boundaries??fractions.map(f=>({y:surface(poly,f),amplitude:0})),frameBounds={left:bounds.lo,right:bounds.hi};
     for(let n=0;n<layers.length;n++){
@@ -286,10 +287,10 @@ export class WaterScene extends Phaser.Scene {
     const fill=this.bursts.find(b=>b.index===index&&!b.final&&now>=b.start);
     if(fill&&this.selected!==index&&this.flight?.from!==index){
       const elapsed=now-fill.start,p=smooth((elapsed-35)/440),strength=Math.sin(Math.PI*p)**2;
-      if(this.reduced){this.polygon(clip(poly,boundaries.at(-1)!.y,true),fill.color,Math.max(0,1-elapsed/300)*.12);}
+      if(this.reduced){this.polygon(clip(poly,lastItem(boundaries)!.y,true),fill.color,Math.max(0,1-elapsed/300)*.12);}
       else if(strength>.002){
-        const lightMesh=mesh??liquidMesh(poly,fractions,0,h),center=r.y+h-(h-(boundaries.at(-1)!.y-r.y))*p,thick=Math.max(6,h*.055);
-        for(const column of lightMesh.columns){const liquid=cutBoundary(lightMesh,column,column.poly,lightMesh.boundaries.at(-1)!,true),u=((column.left+column.right)/2-bounds.lo)/(bounds.hi-bounds.lo),y=center-Math.cos((u-.5)*Math.PI)*r.w*.18;
+        const lightMesh=mesh??liquidMesh(poly,fractions,0,h),center=r.y+h-(h-(lastItem(boundaries)!.y-r.y))*p,thick=Math.max(6,h*.055);
+        for(const column of lightMesh.columns){const liquid=cutBoundary(lightMesh,column,column.poly,lastItem(lightMesh.boundaries)!,true),u=((column.left+column.right)/2-bounds.lo)/(bounds.hi-bounds.lo),y=center-Math.cos((u-.5)*Math.PI)*r.w*.18;
           for(let j=3;j>=1;j--)this.polygon(clip(clip(liquid,y-thick*j/3,true),y+thick*j/3,false),blend(fill.color,0xffffff,.55),strength*.055);
         }
       }
@@ -366,7 +367,7 @@ export class WaterScene extends Phaser.Scene {
       const aim=chosen&&!this.busyTube(i)?-17:0,prev=this.selectionY.get(i)??0;let velocity=this.selectionV.get(i)??0;velocity+=((aim-prev)*520-velocity*28)*dt;let offset=prev+velocity*dt;if(Math.abs(offset-aim)<.04&&Math.abs(velocity)<.2){offset=aim;velocity=0;}this.selectionY.set(i,offset);this.selectionV.set(i,velocity);r.y+=offset;
       r.y+=this.arrival(i,now);
       let ls=this.layers(f?f.before[i]:this.board[i],f?f.ids?.[i]:this.knowledge?.ids[i],now);
-      if(f&&i===f.to){const last=ls.at(-1);if(last?.color===f.color)last.amount+=f.amount*transfer;else ls.push({color:f.color,amount:f.amount*transfer});if(t<.73)this.impulses.set(i,.6+f.amount*.15);}
+      if(f&&i===f.to){const last=lastItem(ls);if(last?.color===f.color)last.amount+=f.amount*transfer;else ls.push({color:f.color,amount:f.amount*transfer});if(t<.73)this.impulses.set(i,.6+f.amount*.15);}
       this.restingTube(r,ls,chosen,target,i,now);
       if(target||this.coachTube===i){const color=this.light?0x23649b:0xa6e8ff;this.fx.lineStyle(2,color,.8);this.fx.strokeEllipse(r.x,r.y+r.h+10,r.w*1.25,9);if(this.hintMove?.to===i||this.coachTube===i){const y=r.y-12;this.fx.lineStyle(2.5,color,1);this.fx.beginPath();this.fx.moveTo(r.x,y-9);this.fx.lineTo(r.x,y+2);this.fx.moveTo(r.x-4,y-2);this.fx.lineTo(r.x,y+2);this.fx.lineTo(r.x+4,y-2);this.fx.strokePath();}}
     }

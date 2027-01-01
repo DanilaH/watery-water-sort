@@ -1,3 +1,4 @@
+import {lastItem} from '../compat';
 import {area,surface,type Point} from './geometry';
 export type LiquidBoundary={y:number;amplitude:number};
 export type LiquidColumn={left:number;right:number;poly:Point[]};
@@ -17,7 +18,7 @@ export function cutBoundary(mesh:Pick<LiquidMesh,'left'|'right'>,column:LiquidCo
 export function liquidMesh(poly:Point[],fractions:number[],displacement:number,height:number,count=28):LiquidMesh{
  const left=Math.min(...poly.map(p=>p.x)),right=Math.max(...poly.map(p=>p.x)),bottom=Math.max(...poly.map(p=>p.y)),ys=fractions.map(f=>surface(poly,f)),mesh:LiquidMesh={left,right,columns:[],boundaries:[]};
  for(let i=0;i<count;i++){const x0=left+(right-left)*i/count,x1=left+(right-left)*(i+1)/count;mesh.columns.push({left:x0,right:x1,poly:cut(cut(poly,p=>p.x-x0),p=>x1-p.x)});}
- const totalArea=area(poly),top=ys.at(-1)!;
+ const totalArea=area(poly),top=lastItem(ys)!;
  for(let i=0;i<fractions.length;i++){
   const gap=i?Math.min(ys[i-1]-ys[i],i<ys.length-1?ys[i]-ys[i+1]:Infinity):0,limit=Math.max(0,Math.min(4,height*.035,gap*.18));
   const depth=(ys[i]-top)/Math.max(1,bottom-top),amplitude=i?limit*Math.tanh(displacement/Math.max(.1,limit))*(1-.55*depth):0;

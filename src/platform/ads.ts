@@ -8,7 +8,14 @@ export class Ads{
  readonly native=Capacitor.isNativePlatform();
  private frame=0;private epoch=0;private busy=false;private again=false;private visible=false;private geometry='';private reserved=0;
  constructor(private slot:HTMLElement){
-  if(!this.native)return;try{void native.addListener('ready',()=>this.schedule()).catch(()=>{});}catch{}new ResizeObserver(()=>this.schedule()).observe(slot);window.addEventListener('focus',()=>this.schedule());window.addEventListener('blur',()=>this.schedule());window.addEventListener('resize',()=>this.schedule());document.addEventListener('visibilitychange',()=>this.schedule());window.addEventListener('scroll',()=>this.schedule(),{passive:true});
+  if(!this.native)return;
+  // Native placement can complete after resize, focus loss or a new inset.
+  // Invalidate the outstanding reply even when the scene is still eligible.
+  const invalidate=()=>{this.epoch++;this.schedule();};
+  try{void native.addListener('ready',invalidate).catch(()=>{});}catch{}
+  new ResizeObserver(invalidate).observe(slot);
+  for(const event of ['focus','blur','resize','scroll'])window.addEventListener(event,invalidate,{passive:true});
+  document.addEventListener('visibilitychange',invalidate);
  }
  async bannerDiagnostics(){if(!this.native)return;try{return (await native.bannerDiagnostics()).text;}catch{return;}}
  prepare(){this.schedule();if(this.native)try{void native.prepare().catch(()=>{});}catch{}}
@@ -21,7 +28,7 @@ export class Ads{
   try{const r=this.slot.getBoundingClientRect();const view=document.documentElement.getBoundingClientRect();const geometry=`${view.width}x${view.height}:${r.width}`;const geometryChanged=geometry!==this.geometry;if(geometryChanged){this.geometry=geometry;this.reserved=0;}const result=await native.banner({visible:this.visible&&!document.hidden&&document.hasFocus(),slot:{x:r.x,y:r.y,width:r.width,height:r.height},viewport:{width:view.width,height:view.height}});
    if(epoch===this.epoch){
     const app=document.documentElement;
-    for(const [side,inset,limit] of [['left',result.safeLeftCss,innerWidth],['right',result.safeRightCss,innerWidth],['bottom',result.safeBottomCss,innerHeight]] as const){
+    for(const [side,inset,limit] of [['left',result.safeLeftCss,view.width],['right',result.safeRightCss,view.width],['bottom',result.safeBottomCss,view.height]] as const){
      if(inset===undefined||!Number.isFinite(inset)||inset<0||inset>=limit/3)continue;
      const name=`--banner-safe-${side}`,value=`${inset}px`;
      if(app.style.getPropertyValue(name)!==value){app.style.setProperty(name,value);this.again=true;}
@@ -31,7 +38,7 @@ export class Ads{
    // The first successful measurement also owns the CSS reservation. Only a
    // genuinely changed viewport may negotiate a smaller row.
    if(this.visible&&result.status==='placed'&&(!geometryChanged||!this.slot.style.getPropertyValue('--banner-height'))){this.reserved=Math.max(this.reserved,r.height);}
-   const height=Math.max(this.reserved,Math.ceil(result.heightCss));this.reserved=height;if(height>=1&&height<innerHeight/2&&this.slot.style.getPropertyValue('--banner-height')!==height+'px'){this.slot.style.setProperty('--banner-height',height+'px');document.documentElement.style.setProperty('--banner-height',height+'px');this.again=true;}}
+   const height=Math.max(this.reserved,Math.ceil(result.heightCss));this.reserved=height;if(height>=1&&height<view.height/2&&this.slot.style.getPropertyValue('--banner-height')!==height+'px'){this.slot.style.setProperty('--banner-height',height+'px');document.documentElement.style.setProperty('--banner-height',height+'px');this.again=true;}}
   }catch{/* Native/no-fill never blocks the game. */}finally{this.busy=false;if(this.again){this.again=false;this.schedule();}}
  }
 }

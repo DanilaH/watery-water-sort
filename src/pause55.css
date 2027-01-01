@@ -10,7 +10,7 @@ body #app{--app-side:12px;--app-left:max(var(--app-side),var(--safe-left));--app
 body #home{padding:max(16px,var(--safe-top)) max(16px,var(--safe-right)) max(16px,var(--safe-bottom)) max(16px,var(--safe-left))}
 body dialog{
  --dialog-space:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
- position:fixed;inset:calc(var(--safe-top) + 12px) calc(var(--safe-right) + 10px) calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 10px);
+ position:fixed;top:calc(var(--safe-top) + 12px);right:calc(var(--safe-right) + 10px);bottom:calc(var(--safe-bottom) + 12px);left:calc(var(--safe-left) + 10px);
  max-width:calc(100% - var(--safe-left) - var(--safe-right) - 20px);max-height:var(--dialog-space);
 }
 body #dialog-content{max-height:calc(var(--dialog-space) - 4px)}
@@ -24,10 +24,10 @@ body .compact-pause .dialog-header{padding:8px 16px 4px;margin:0}
 body .compact-pause .dialog-header h2{font-size:24px}
 body .compact-pause .dialog-body{padding:0 16px 12px;scrollbar-width:thin;scrollbar-color:var(--sheet-line) transparent}
 body .compact-pause .pause-actions{gap:2px 6px;margin:0 0 4px}
-body .compact-pause :is(#menu,#restart,#star-target,#rescue,.dialog-close,.dialog-actions button){
+body .compact-pause #menu,body .compact-pause #restart,body .compact-pause #star-target,body .compact-pause #rescue,body .compact-pause .dialog-close,body .compact-pause .dialog-actions button{
  background:#809bb014;border:0;border-radius:10px;color:var(--sheet-ink);text-shadow:none;box-shadow:none;font-size:13px;min-height:48px
 }
-body .compact-pause :is(#menu,#restart,#rescue,.dialog-close,.dialog-actions button)::before{display:none}
+body .compact-pause #menu::before,body .compact-pause #restart::before,body .compact-pause #rescue::before,body .compact-pause .dialog-close::before,body .compact-pause .dialog-actions button::before{display:none}
 body #dialog.compact-pause .dialog-close{font-size:25px}
 body .compact-pause #star-target{grid-column:1/-1;font-size:18px;gap:2px}
 body .compact-pause #rescue{grid-column:1/-1;justify-content:center}
@@ -66,9 +66,9 @@ body .game-pause .dialog-body{display:grid;gap:13px;padding:0 17px 17px}
 .pause-stage{justify-self:center;color:var(--sheet-muted);font-size:13px;font-weight:700;padding:5px 12px;border-radius:20px;background:#7bb6f01a}
 body .game-pause .pause-resume{min-height:58px;border:0;background:transparent;color:#593700;font-size:20px;box-shadow:none;text-shadow:0 1px #fff3b5}
 body .game-pause .pause-actions{gap:8px;margin:0}
-body .game-pause :is(#menu,#restart){background:transparent;min-height:52px;color:#fff}
-body .game-pause :is(#menu,#restart)::before{display:block}
-body[data-theme=ice] .game-pause :is(#menu,#restart){color:#17386c}
+body .game-pause #menu,body .game-pause #restart{background:transparent;min-height:52px;color:#fff}
+body .game-pause #menu::before,body .game-pause #restart::before{display:block}
+body[data-theme=ice] .game-pause #menu,body[data-theme=ice] .game-pause #restart{color:#17386c}
 body .game-pause #star-target{font-size:17px;min-height:48px}
 body .game-pause .pause-preferences{justify-self:center;min-height:48px;padding:3px 18px;border:0;background:transparent;color:var(--sheet-muted);box-shadow:none}
 @media(max-height:430px){

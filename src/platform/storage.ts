@@ -14,40 +14,59 @@ function future(value:unknown){
 }
 export class UncertainSave extends Error {}
 export class NewerSave extends Error {}
+type Baseline={primary:string|null;backup:string|null;bytes:string|null;revision:number};
+
+// Pick one complete snapshot. Never combine moves, balances or receipt IDs across revisions.
+// Settings in old saves can share a revision, so the primary wins ties.
+function inspect(primary:string|null,backup:string|null){
+  const a=decode(primary),b=decode(backup);
+  if(future(a)||future(b))throw new NewerSave();
+  const current=validSave(a)?a:undefined;
+  // An older backup cannot win. Avoid replaying its full campaign on every launch.
+  const revision=(b as Partial<Save>|null)?.revision;
+  const recovered=(!current||typeof revision==='number'&&revision>current.revision)&&validSave(b);
+  const state=recovered?b:current;
+  const baseline:Baseline={primary,backup,bytes:recovered?backup:current?primary:null,revision:state?.revision??-1};
+  return {state,baseline,recovered,newerBackup:recovered&&!!current};
+}
+
 export class SaveStore {
-  // Only exact bytes known to have passed validation, never a revision-only cache.
-  private lastPrimary:string|null=null;
-  private lastBackup:string|null=null;
+  private last?:Baseline;
+  private blocked?:Error;
   constructor(private source: StorageLike | (()=>StorageLike)) {}
   private get storage(){return typeof this.source==='function'?this.source():this.source;}
-  load(): {state:Save; recovered:boolean; corrupt:boolean; unavailable:boolean;future?:boolean} {
+  load(): {state:Save; recovered:boolean; corrupt:boolean; unavailable:boolean;future?:boolean;newerBackup?:boolean} {
     const failure={state:fresh(),recovered:false,corrupt:false,unavailable:false};
-    let raw,backup;
-    try{raw=this.storage.getItem(PRIMARY);backup=this.storage.getItem(BACKUP);}catch{return {...failure,unavailable:true};}
-    const slots=[decode(raw),decode(backup)];
-    if(slots.some(future))return {...failure,future:true};
-    for(const [index,state] of slots.entries()){
-      if(!validSave(state))continue;
-      if(index===0)this.lastPrimary=raw;
-      if(state.artVersion===undefined){state.artVersion=4;state.settings.light=false;}
-      return {state:settleEconomy(migrateBest(migrateCampaign(state))),recovered:index===1,corrupt:false,unavailable:false};
+    let slots;
+    try{
+      const storage=this.storage;
+      slots=inspect(storage.getItem(PRIMARY),storage.getItem(BACKUP));
+    }catch(error){
+      this.blocked=error instanceof NewerSave?error:new UncertainSave();
+      return error instanceof NewerSave?{...failure,future:true}:{...failure,unavailable:true};
     }
-    return {...failure,corrupt:raw!==null||backup!==null};
+    const {state,baseline,recovered}=slots;
+    this.last=baseline;this.blocked=undefined;
+    if(!state)return {...failure,corrupt:baseline.primary!==null||baseline.backup!==null};
+    if(state.artVersion===undefined){state.artVersion=4;state.settings.light=false;}
+    return {state:settleEconomy(migrateBest(migrateCampaign(state))),recovered,newerBackup:slots.newerBackup,corrupt:false,unavailable:false};
   }
   write(s:Save) {
+    if(this.blocked)throw this.blocked;
     if(!validSave(s))throw new Error('Invalid save');
-    const storage=this.storage,previous=storage.getItem(PRIMARY),backup=storage.getItem(BACKUP);
-    const known=previous!==null&&previous===this.lastPrimary;
-    const old=known?null:decode(previous);
-    if(future(old)||(backup!==this.lastBackup&&future(decode(backup))))throw new NewerSave();
-    if(previous!==null&&(known||validSave(old))){
-      storage.setItem(BACKUP,previous);this.lastBackup=previous;
-    }
+    const storage=this.storage,primary=storage.getItem(PRIMARY),backup=storage.getItem(BACKUP);
+    // Only reuse validation for the exact bytes read or committed by this instance.
+    const last=this.last;
+    const head=last&&last.primary===primary&&last.backup===backup?last:inspect(primary,backup).baseline;
+    if((last&&last.bytes!==head.bytes)||s.revision<head.revision)throw new UncertainSave();
+
     const bytes=JSON.stringify(s);
+    // Never rotate a stale or damaged primary over the only good recovery point.
+    if(head.bytes!==null&&head.bytes!==backup)storage.setItem(BACKUP,head.bytes);
     try{storage.setItem(PRIMARY,bytes);}catch(error){
       let actual;try{actual=storage.getItem(PRIMARY);}catch{throw new UncertainSave();}
-      if(actual!==bytes){if(actual===previous)throw error;throw new UncertainSave();}
+      if(actual!==bytes){if(actual===primary)throw error;throw new UncertainSave();}
     }
-    this.lastPrimary=bytes;
+    this.last={primary:bytes,backup:head.bytes??backup,bytes,revision:s.revision};
   }
 }

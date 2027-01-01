@@ -1,3 +1,4 @@
+import {cloneData} from '../compat';
 import {creditCoins,parseTubeTarget} from './economy';
 import {grantExtra,levelByKey,type Save} from './session';
 
@@ -12,7 +13,7 @@ export function reconcileReceipt(state:Save,r:Receipt):Delivery|undefined{
  }
  const target=parseTubeTarget(r.level),level=target&&levelByKey(target.key);
  if(!target||!level||level.colors<=2)return;
- const applied=grantExtra(state,target.key,target.number),next=applied===state?structuredClone(state):applied;
+ const applied=grantExtra(state,target.key,target.number),next=applied===state?cloneData(state):applied;
  if(applied===state)next.revision++;
  next.wallet!.receipts.push(r.token);
  return {state:next,granted:applied===state?null:target.key};
