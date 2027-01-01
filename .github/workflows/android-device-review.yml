@@ -1,5 +1,11 @@
 name: Installed optimized APK smoke
 on:
+  workflow_dispatch:
+    inputs:
+      validated_run_id:
+        description: Recheck the exact APK from a successful main Android optimized release validation
+        required: true
+        type: string
   workflow_run:
     workflows: ['Android optimized release validation']
     branches: [main]
@@ -9,23 +15,42 @@ permissions:
   actions: read
 jobs:
   device:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
+      - name: Require a successful optimized build from this repository's main branch
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.validated_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          info="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          sha="$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.head_repository.full_name == $repo and .head_branch == "main" and
+                   .path == ".github/workflows/android-optimized.yml" and .conclusion == "success")
+            | .head_sha' <<<"$info")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=$RUN_ID" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.source.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: perelevy-optimized-validation
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.source.outputs.run }}
           github-token: ${{ github.token }}
           path: optimized
       - name: Verify candidate provenance
         working-directory: optimized
         env:
-          EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+          EXPECTED_COMMIT: ${{ steps.source.outputs.sha }}
         run: |
           test "$(cat candidate-commit.txt)" = "$EXPECTED_COMMIT"
           sha256sum --check candidate-apk.sha256
@@ -34,18 +59,34 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Prepare Mesa software graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri mesa-utils
+          Xvfb :93 -screen 0 1280x720x24 -nolisten tcp > upgrade-display.log 2>&1 &
+          export DISPLAY=:93 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+          for i in {1..20}; do if glxinfo -B > upgrade-gl.txt; then break; fi; sleep 1; done
+          grep -i llvmpipe upgrade-gl.txt
       - name: Play the installed release
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DISPLAY: ':93'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
+          emulator-build: 16740729
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu host -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
           script: |
+            adb shell am wait-for-broadcast-idle
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
             adb install -r optimized/android/app/build/outputs/apk/release/app-release.apk
-            python3 tools/release-device-smoke.py || { adb logcat -d -s AndroidRuntime:E > device-smoke/crashes.txt; exit 1; }
+            python3 tools/release-device-smoke.py || { timeout 12 adb logcat -d -s AndroidRuntime:E > device-smoke/crashes.txt || true; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
