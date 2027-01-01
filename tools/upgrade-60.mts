@@ -89,7 +89,8 @@ if(mode==='web'){
   page.on('pageerror',e=>console.error('Game script error:',e.message.slice(0,250)));
   await expect(page.locator('body')).not.toHaveAttribute('data-booting','',{timeout:45000});
   await expect(page.locator('#home-settings')).toBeVisible({timeout:30000});
-  console.log('Game ready:',new URL(page.url()).origin,'pid',pid);}
+  console.log('Game ready:',new URL(page.url()).origin,'pid',pid,'engine',await page.evaluate(()=>navigator.userAgent));
+  console.log('Canvas 2D:',await page.evaluate(()=>!!document.querySelector<HTMLCanvasElement>('#board canvas')?.getContext('2d')));}
  async function stop(){adb('shell','am','force-stop',pkg);
   await expect.poll(()=>adb('shell','ps','-A').split('\n').some(line=>line.trim().endsWith(' '+pkg)),{timeout:10000}).toBe(false);}
  try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=61\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});

@@ -31,11 +31,11 @@ test('real Worker shuffle spends one stock only after a proved change; Undo rest
  await page.reload();await page.locator('#home-play').click();expect(attempt(await saved(page)).board).toEqual(attempt(before).board);
 });
 test('no proved shuffle means no stock or board change',async({page})=>{
- await page.route('**/src/core/shuffle.worker.ts*',r=>r.fulfill({contentType:'application/javascript',body:'self.onmessage=({data})=>self.postMessage({revision:data.revision});'}));await open(page);const before=await saved(page);
+ await page.route(url=>url.pathname==='/src/core/shuffle.worker.ts'&&url.searchParams.has('worker_file'),r=>r.fulfill({contentType:'application/javascript',body:'self.onmessage=({data})=>self.postMessage({revision:data.revision});'}));await open(page);const before=await saved(page);
  await page.locator('#shuffle').click();await expect(page.getByRole('heading',{name:'Перемешивание не применено'})).toBeVisible();expect(await saved(page)).toEqual(before);
 });
 test('cancel and background during pending work cannot spend stock or apply a late shuffle',async({page})=>{
- let release!:()=>void;const gate=new Promise<void>(r=>release=r);await page.route('**/src/core/shuffle.worker.ts*',async r=>{await gate;await r.continue().catch(()=>{});});await open(page);const before=await saved(page);
+ let release!:()=>void;const gate=new Promise<void>(r=>release=r);await page.route(url=>url.pathname==='/src/core/shuffle.worker.ts'&&url.searchParams.has('worker_file'),async r=>{await gate;await r.continue().catch(()=>{});});await open(page);const before=await saved(page);
  await page.locator('#shuffle').click();await expect(page.getByRole('heading',{name:'Перемешиваем…'})).toBeVisible();await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));release();await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));await expect(page.getByRole('heading',{name:'Перемешивание отменено'})).toBeVisible();expect(await saved(page)).toEqual(before);await page.locator('dialog').getByRole('button',{name:'Отмена',exact:true}).click();await expect(page.locator('dialog')).toBeHidden();
 });
 test('third numbered rewarded tube recovers from old backup, persists before acknowledgement and cannot grant a fourth',async({page})=>{
