@@ -147,8 +147,9 @@ jobs:
           api-level: 34
           target: default
           arch: x86_64
-          # Exact emulator used for the successful installed 0.60 release smoke (run 41988374668).
-          emulator-build: 16740729
+          # 37.2.13 disconnected during the baseline 0.60 WebView startup, even
+          # in Canvas mode. Pin the 35.x host independently of the Android API.
+          emulator-build: 12414864
           ram-size: 3072M
           cores: 2
           profile: pixel_2
