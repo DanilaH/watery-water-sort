@@ -98,10 +98,30 @@ if(mode==='web'){
   await expect(page.locator('#home-settings')).toBeVisible({timeout:30000});
   console.log('Game ready:',new URL(page.url()).origin,'pid',pid,'engine',await page.evaluate(()=>navigator.userAgent));
   console.log('Canvas 2D:',await page.evaluate(()=>!!document.querySelector<HTMLCanvasElement>('#board canvas')?.getContext('2d')));}
- async function stop(){await disconnect();adb('shell','am','force-stop',pkg);
-  await expect.poll(()=>adb('shell','ps','-A').split('\n').some(line=>line.trim().endsWith(' '+pkg)),{timeout:10000}).toBe(false);}
- try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=62\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:62,sameInstall:true,...result},null,2));
+ async function stop(){
+  // WebView queues localStorage writes. Model leaving the game before an
+  // update. A force-stop in the very same frame can kill 0.60 before a save
+  // reaches disk, which is not an upgrade failure. Never inject or edit data.
+  adb('shell','input','keyevent','KEYCODE_HOME');
+  await new Promise(resolve=>setTimeout(resolve,6000));
+  await disconnect();adb('shell','am','force-stop',pkg);
+  await expect.poll(()=>adb('shell','ps','-A').split('\n').some(line=>line.trim().endsWith(' '+pkg)),{timeout:10000}).toBe(false);
+ }
+ try{
+  await launch();
+  const result=await run(async()=>{
+   // A cold 0.60 relaunch must reproduce the exact in-memory state before
+   // installing anything. Keep the independent post-install assertion in run().
+   const checkpoint=await saved();
+   await stop();await launch();
+   assert.deepEqual(await saved(),checkpoint,'0.60 did not persist the last move before the upgrade');
+   console.log('Cold 0.60 state verified, revision',checkpoint.revision);
+   await stop();adb('install','-r',newPath);
+   const candidate=meta();assert(/versionCode=62\b/.test(candidate));
+   assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));
+   await launch();
+  },async()=>{await stop();await launch();});
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:62,sameInstall:true,baselineColdReload:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}
