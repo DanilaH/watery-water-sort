@@ -6,7 +6,7 @@ import {moves,transition,type Board,type Move} from '../../src/core/rules';
 import {positionKey} from '../../src/core/solver';
 import {layout} from '../../src/game/geometry';
 
-test('a resumed cyclic dead board shows help before any pour and restarts directly',async({page})=>{
+test('a resumed cyclic dead board shows help before any pour and leaves the player in control of restart',async({page})=>{
  const corpus=JSON.parse(gunzipSync(readFileSync('docs/audits/product-08/exploratory-corpus.json.gz')).toString()) as {level:string;board:Board;history:Move[];status:string}[];
  const repeat=(b:Board)=>moves(b).find(m=>positionKey(b)===positionKey(transition(b,m).board));
  const item=corpus.find(x=>x.status==='UNSOLVABLE'&&repeat(x.board))!;
@@ -15,14 +15,16 @@ test('a resumed cyclic dead board shows help before any pour and restarts direct
  await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),s);
  await page.goto('/');await page.locator('#home-play').click();
  await expect(page.locator('#status')).toContainText('Решения нет');
- await expect(page.locator('#shuffle')).toHaveClass(/rescue-highlight/);
+ await expect(page.locator('#hint')).toHaveClass(/rescue-highlight/);
  await expect(page.locator('.boosters .rescue-highlight')).toHaveCount(1);
  expect((await page.locator('#notice').boundingBox())!.y+(await page.locator('#notice').boundingBox())!.height).toBeLessThan((await page.locator('#shuffle').boundingBox())!.y);
  await expect(page.locator('#shuffle-count')).toHaveText(String(s.wallet!.shuffles));
  await page.locator('#hint').click();
- await expect(page.locator('dialog .primary')).toHaveText(`Перемешать · осталось ${s.wallet!.shuffles}`);
+ await expect(page.locator('dialog .primary')).toHaveText('Вернуться бесплатно');
+ await expect(page.getByRole('button',{name:`Перемешать · осталось ${s.wallet!.shuffles}`,exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
- await page.locator('#notice-restart').click();
+ await page.locator('#notice-help').click();
+ await page.locator('dialog').getByRole('button',{name:'Заново',exact:true}).click();
  await expect(page.locator('dialog')).toBeHidden();
  await expect(page.locator('#moves')).toHaveText('Ходов: 0');
  expect(attempt(await page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!))).history).toHaveLength(0);
@@ -65,8 +67,8 @@ test('a repeated board with an exit does not suggest rescue',async({page})=>{
  for(const i of [1,2])await page.mouse.click(b.x+p[i].x,b.y+p[i].y+p[i].h/2);
  await expect(page.locator('html')).toHaveAttribute('data-stall-result','FOUND');
  await expect(page.locator('#hint')).toBeEnabled();
- await expect(page.locator('#notice-restart')).toBeHidden();
- await expect(page.locator('#shuffle')).not.toHaveClass(/rescue-highlight/);
+ await expect(page.locator('#notice-help')).toBeHidden();
+ await expect(page.locator('#hint')).not.toHaveClass(/rescue-highlight/);
 });
 
 test('the first losing pour warns even when legal pours remain',async({page})=>{

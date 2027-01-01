@@ -43,7 +43,7 @@ body:not(.finished) #app #feedback{position:relative;z-index:30}
 #notice:has(#status:empty),body.finished #notice{display:none}
 body:not(.finished) #app #notice #status:not(:empty){position:static;transform:none;max-width:none;width:auto;padding:8px 12px;border:1px solid #8ea9cd77;border-radius:12px;background:#111e34;color:#f5f9ff;font:550 13px/1.35 Rubik,sans-serif;box-shadow:0 3px 12px #07101c66;text-align:center;overflow-wrap:anywhere}
 body:not(.finished) #app #notice.is-stuck #status:not(:empty){border-color:#f7cc75;color:#ffe7ae}
-#notice-restart:not([hidden]){pointer-events:auto;min-height:44px;padding:4px 8px;background:#1d2c45;color:#f8e5bb;border:1px solid #f7cc7570;border-radius:10px;font-size:12px}
+#notice-help:not([hidden]){pointer-events:auto;white-space:nowrap;min-height:48px;padding:4px 8px;background:#1d2c45;color:#f8e5bb;border:1px solid #f7cc7570;border-radius:10px;font-size:12px}
 nav.boosters button.rescue-highlight{outline:2px solid #ffce70;outline-offset:2px;animation:rescue-nudge55 .65s ease-in-out 2}
 @keyframes rescue-nudge55{25%{translate:0 -3px}70%{translate:0 1px}}
 @media(prefers-reduced-motion:reduce){nav.boosters button.rescue-highlight{animation:none}}

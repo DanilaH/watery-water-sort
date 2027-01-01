@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
-import {chromium,_android,expect,type Page} from '@playwright/test';
+import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {layout} from '../src/game/geometry';
 import levels from '../src/core/levels.json' with {type:'json'};
 import type {Save} from '../src/core/session';
@@ -56,7 +56,13 @@ if(mode==='web'){
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
  const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
- let device:Awaited<ReturnType<typeof _android.devices>>[number]|undefined;
+ // Keep a single forward scoped to the current process. The Playwright Android
+ // device monitor also opens ADB transports to every WebView in the guest.
+ let connection:Browser|undefined,port:string|undefined;
+ async function disconnect(){
+  await connection?.close().catch(()=>{});connection=undefined;
+  if(port){try{adb('forward','--remove','tcp:'+port);}catch{/* Diagnostics preserve the primary failure. */}port=undefined;}
+ }
  async function launch(){adb('shell','am','start','-W','-n',pkg+'/com.danilah.waterywatersort.MainActivity');
   // A native accessibility dump can be empty while a WebView is animating. Wait
   // for the game origin in the application's debugger target list *without*
@@ -66,8 +72,8 @@ if(mode==='web'){
   // Verify the app is still running on this guest before attaching to it.
   await new Promise(resolve=>setTimeout(resolve,6000));
   assert.equal(Number(adb('shell','pidof','-s',pkg)),pid,'Game process restarted during startup');
-  const port=adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
-  try{
+  console.log('Attaching to WebView PID',pid);
+  port=adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid);
    await expect.poll(async()=>{
     try {
      const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(3000)});
@@ -75,13 +81,9 @@ if(mode==='web'){
      return list.some(t=>t.type==='page'&&/^https?:\/\/localhost(?:[:/]|$)/.test(t.url));
     } catch {return false;}
    },{timeout:60000,message:'Wait for a real game document in the app process'}).toBe(true);
-  }finally{adb('forward','--remove','tcp:'+port);}
-  if(!device){const devices=await _android.devices({omitDriverInstall:true});assert.equal(devices.length,1);device=devices[0];}
-  const current=device;const match=()=>current.webViews().find(v=>v.pkg()===pkg&&v.pid()===pid);
-  await expect.poll(()=>!!match(),{timeout:45000,message:'Find WebView in the current app process'}).toBe(true);
-  const first=await match()!.page(),ctx=first.context();
-  // The ad SDK creates its own pages in this process. Playwright returns pages()[0],
-  // which may be the ad WebView even when the Capacitor game is already visible.
+  connection=await chromium.connectOverCDP('ws://127.0.0.1:'+port+'/devtools/browser',{timeout:30000});
+  const ctx=connection.contexts()[0];assert(ctx,'Missing WebView context');
+  // Select only the local Capacitor game. The SDK can also create a page.
   let targets:string[]=[];
   try{await expect.poll(async()=>{
    const pages=ctx.pages().filter(p=>!p.isClosed());targets=pages.map(p=>p.url().split(/[?#]/)[0]);
@@ -95,14 +97,14 @@ if(mode==='web'){
   await expect(page.locator('#home-settings')).toBeVisible({timeout:30000});
   console.log('Game ready:',new URL(page.url()).origin,'pid',pid,'engine',await page.evaluate(()=>navigator.userAgent));
   console.log('Canvas 2D:',await page.evaluate(()=>!!document.querySelector<HTMLCanvasElement>('#board canvas')?.getContext('2d')));}
- async function stop(){adb('shell','am','force-stop',pkg);
+ async function stop(){await disconnect();adb('shell','am','force-stop',pkg);
   await expect.poll(()=>adb('shell','ps','-A').split('\n').some(line=>line.trim().endsWith(' '+pkg)),{timeout:10000}).toBe(false);}
- try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=61\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:61,sameInstall:true,...result},null,2));
+ try{await launch();const result=await run(async()=>{await stop();adb('install','-r',newPath);const candidate=meta();assert(/versionCode=62\b/.test(candidate));assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));await launch();},async()=>{await stop();await launch();});
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:62,sameInstall:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}
   try{diagnostics.current=await page?.evaluate(()=>({origin:location.origin,ready:document.readyState,title:document.title,boot:document.body?.hasAttribute('data-booting'),home:!!document.querySelector('#home-settings')}));}catch{}
   await writeFile('upgrade-diagnostics.json',JSON.stringify(diagnostics,null,2));throw e;
- }finally{await device?.close();}
+ }finally{await disconnect();}
 }

@@ -1,7 +1,7 @@
 import {test,expect} from 'vitest';
 import {levels,fresh,moved,undone,restarted,expanded,attempt,validSave,levelKey,knowledgeFor,levelGoals,goalFor,type Level} from '../src/core/session';
 import {validMask,walk,knowledgeView,hasUnknown} from '../src/core/knowledge';
-import {visibleHint} from '../src/core/visibleHint';
+import {visibleHint} from './fixtures/visibleHint61';
 import {moveFor,won,transition} from '../src/core/rules';
 import currentProof from '../docs/audits/campaign-54/optimal.json';
 const proof=currentProof.filter(p=>p.level>=34&&p.level<40);
@@ -36,7 +36,7 @@ test('save rejects missing required discoveries, duplicate/outside IDs and knowl
  const old=moved(fresh(),levels[0].witness[0]);(attempt(old) as any).known=[];expect(validSave(old)).toBe(false);
 });
 
-test('exploration hint selects the same pair under indistinguishable concealed arrangements',()=>{
+test('legacy exploration hint selects the same pair under indistinguishable concealed arrangements',()=>{
  const a:Level={...levels[34],initial:[[0,1,2],[1,0,2],[],[]],hidden:[{index:0,layers:[0,1]},{index:1,layers:[0,1]}]},b={...a,initial:[[1,0,2],[0,1,2],[],[]]};
  const va=knowledgeView(a,{board:a.initial,history:[],extra:false})!,vb=knowledgeView(b,{board:b.initial,history:[],extra:false})!;
  const ma=visibleHint(a.initial,va),mb=visibleHint(b.initial,vb);expect([ma?.from,ma?.to]).toEqual([mb?.from,mb?.to]);expect(hasUnknown(va)).toBe(true);

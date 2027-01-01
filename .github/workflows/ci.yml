@@ -16,6 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run ratings:check
+      - run: node --import tsx tools/verify-hints-62.ts > hints-62.json
       - run: npm test
       - run: npm run build
       - uses: actions/setup-java@v4
@@ -144,15 +145,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Use the guest and graphics stack that successfully ran 0.60
-          # in run 41988374668. Avoid changing the display during guest startup.
+          # Use a clean guest and software GLES while preserving the original Pixel 6 display.
           api-level: 35
           target: google_apis
           arch: x86_64
           emulator-build: 16740729
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu swiftshader -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: preview-upgrade-60-to-61
+          name: preview-upgrade-60-to-62
           path: upgrade-result.json
           if-no-files-found: error
 

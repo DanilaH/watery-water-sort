@@ -11,13 +11,14 @@ import {extraCount,scoreMoves,type Shuffle} from './core/assist';
 import {observeStartup,revealStartup} from './platform/startup';
 import {playerMoves} from './core/goalStart';
 import {Ads} from './platform/ads';
-import {ECONOMY,settleEconomy,ownHint,adviceKey,purchaseBoost,spendBoost,boostStock,type Boost} from './core/economy';
+import {ECONOMY,settleEconomy,ownHint,adviceKey,hasHintCredit,purchaseBoost,spendBoost,boostStock,type Boost} from './core/economy';
 import {CoinReward} from './game/CoinReward';
 import {Analytics,type EventName,type EventData} from './platform/analytics';
 import {HintRoute} from './core/hintRoute';
 import {campaign,stageNumber,continuation,available as levelAvailable} from './core/campaign';
 import {hasUnknown} from './core/knowledge';
-import {visibleHint} from './core/visibleHint';
+import RecoveryWorker from './core/recovery.worker?worker';
+import {applyRecovery,type RecoveryPlan} from './core/recovery';
 import Phaser from 'phaser';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -77,12 +78,15 @@ let entryRequest:string|undefined;
 let mixActive=false,assistFrame=0,assistRequestId=0;
 let assistWorker:Worker|undefined,assistTimer:ReturnType<typeof setTimeout>|undefined;
 let worker:Worker|undefined,requestId=0,searching=false,queued:Move|null=null,lastMove:Move|null=null,kind:'pour'|'undo'='pour',newColor=false,pendingIce:number|null=null,pendingReveal=false;
+let searchTimer:number|undefined;
+let cancelRecovery:(()=>void)|undefined;
 let deadRevision:number|null=null;
 const checkedPositions=new Map<string,Result['status']>();
 let stallWorker:Worker|undefined,stallTimer:number|undefined,checkingPosition:string|undefined;
 let signaledStall:string|undefined;
 let resumedAwaitingMove=false;
 let hintRevision=-1;
+let hintSource:'free'|'repeat'|'spent'|'recovery'|undefined;
 const stallKey=()=>activeKey(state)+':'+positionKey(attempt(state).board,goalFor(state));
 function cancelStall(){stallWorker?.terminate();stallWorker=undefined;checkingPosition=undefined;clearTimeout(stallTimer);}
 function checkPosition(){
@@ -108,8 +112,8 @@ function checkPosition(){
 function stuck(){
  const board=attempt(state).board,rules=goalFor(state);
  if(scene.busy||won(board,rules))return '';
- if(!moves(board,rules).length)return 'Нет доступных ходов · можно отменить ход или взять помощь';
- if(deadRevision===state.revision||checkedPositions.get(stallKey())==='UNSOLVABLE')return 'Решения нет · отмени ход или используй помощь';
+ if(!moves(board,rules).length)return 'Нет доступных ходов · можно отменить';
+ if(deadRevision===state.revision||checkedPositions.get(stallKey())==='UNSOLVABLE')return 'Решения нет · можно вернуться';
  return '';
 }
 
@@ -130,9 +134,11 @@ function updateCoach(){
  if(index===0){
   const board=a.board;
   scene.coachTube=scene.selected===null?(levels[0].witness[0]?.from??null):moves(board,rules).find(m=>m.from===scene.selected&&board[m.to].length===0)?.to??null;
- }else if(scene.selected===null){
-  if(index===campaign.find(i=>goalList(levelGoals(levels[i])).length>0))scene.coachTube=goalList(rules)[0]?.index??null;
-  if(index===campaign.find(i=>iceIndex(levelGoals(levels[i]))!==undefined)&&!iceOpen(rules))scene.coachTube=iceIndex(rules)??null;
+ }else if(index===campaign.find(i=>goalList(levelGoals(levels[i])).length>0)){
+  // A receiver cannot be picked up. Draw the arrow over a pourable source first.
+  const goal=goalList(rules)[0];
+  const move=goal&&moves(a.board,rules).find(m=>m.to===goal.index&&(scene.selected===null||m.from===scene.selected));
+  if(move)scene.coachTube=scene.selected===null?move.from:move.to;
  }
 }
 function message(text:string,important=false){fieldAccess.selection(scene.selected);updateCoach();const value=important?text:recoveryNotice||text;$('status').textContent=value;$('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');}
@@ -142,6 +148,7 @@ function guidance(){
  const dead=stuck();if(dead)return dead;
  if(scene.hintMove)return 'Перелей в колбу со стрелкой';
  if(scene.selected!==null)return scene.busy?'Следующий ход: выбери цель':state.current<2?'Выбери пустую или с тем же цветом сверху':'';
+ if(stageNumber(state.current)===3&&playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id))return 'Любой ход можно отменить';
  if(state.current===34&&attempt(state).history.length===0&&!state.completed.includes(levels[34].id)&&hasUnknown(knowledgeFor(state)))return 'Открой цвета · отмена их не спрячет';
  if(playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id)){
   const rules=goalFor(state),index=state.current;
@@ -152,9 +159,9 @@ function guidance(){
  if(state.current<2)return 'Одинаковые верхние слои льются вместе';
  return '';
 }
-function cancelSearch(){worker?.terminate();worker=undefined;requestId++;searching=false;}
-function clearIntent(){queued=null;scene.queuedMove=null;scene.selected=null;scene.hintMove=null;}
-function interrupt(){cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
+function cancelSearch(){clearTimeout(searchTimer);worker?.terminate();worker=undefined;requestId++;searching=false;}
+function clearIntent(){hintSource=undefined;queued=null;scene.queuedMove=null;scene.selected=null;scene.hintMove=null;}
+function interrupt(){cancelRecovery?.();cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
 let rendered=false;
 function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!rendered)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
 // Asset completion can run outside the frame loop. Let Phaser draw the scene
@@ -187,8 +194,8 @@ function paint(){
  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content=theme.color;
  scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(totalStars(state),pendingStars?.before);
  $('coins').textContent=$('home-coins').textContent=String(state.wallet!.coins);
- const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2,ownedAdvice=state.wallet!.hintAdvice?.key===adviceKey(state);
- paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
+ const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2,ownedAdvice=hasHintCredit(state);
+ paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice||ownedAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
  $<HTMLButtonElement>('wallet').disabled=$<HTMLButtonElement>('home-wallet').disabled=rewardBusy||interstitialBusy;
  const adsAllowed=!document.hidden&&![...blockers].some(b=>b!=='home'&&b!=='dialog');
  document.body.classList.toggle('with-banner',ads.native);
@@ -220,10 +227,9 @@ function paint(){
    track('stall_detected',{status:moves(a.board,goalFor(state)).length?'unsolvable':'no_moves',reason:state.revision===hintRevision?'hint':'play'});
   }
  }
- $('rescue').hidden=!dead;$('notice-restart').hidden=!dead;
+ $('rescue').hidden=!dead;$('notice-help').hidden=!dead;
  $('notice').classList.toggle('is-stuck',dead);
- const recommended=dead?rescueChoice():undefined;
- for(const kind of ['shuffle','tube'] as const)$(BOOST_UI[kind].id).classList.toggle('rescue-highlight',kind===recommended);
+ $('hint').classList.toggle('rescue-highlight',dead);
  $('continue').textContent=continuation(state)===undefined?'К уровням →':'Дальше →';
  const starGoal=$('next-star-goal'),target=targets(activeKey(state));
  starGoal.hidden=!finished||earned===3;
@@ -252,7 +258,7 @@ let fieldTransition:Animation|undefined;
 function easeField(from:number,duration:number){
  fieldTransition?.cancel();if(!reduced.matches)fieldTransition=$('board').animate([{opacity:from},{opacity:1}],{duration,easing:'ease-out'});
 }
-function close(){if(interstitialBusy)return;if(rewardBusy){void rewarded.cancel().catch(()=>{});return;}if(locked)return;const resumeField=!atHome&&dialog.classList.contains('compact-pause');cancelAssist();dialog.close();parkControls();block('dialog',false);checkPosition();message(guidance());if(resumeField)easeField(.78,150);}
+function close(){if(interstitialBusy)return;cancelRecovery?.();if(rewardBusy){void rewarded.cancel().catch(()=>{});return;}if(locked)return;const resumeField=!atHome&&dialog.classList.contains('compact-pause');cancelAssist();dialog.close();parkControls();block('dialog',false);checkPosition();message(guidance());if(resumeField)easeField(.78,150);}
 let panelBack:(()=>void)|undefined;
 function dismissPanel(){if(rewardBusy||interstitialBusy||locked||!panelBack)close();else panelBack();}
 let opener:DOMRect|undefined;
@@ -324,7 +330,7 @@ function accept(m:Move,acknowledged=false){
  const followed=scene.hintMove?.from===m.from&&scene.hintMove.to===m.to;
  const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
  analytics.boot('move');
- if(followed){hintRevision=state.revision;track('hint_applied');}
+ if(followed){hintRevision=state.revision;track('hint_applied',{reason:hintSource});}
  if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move',{reason:followed?'hint':'manual'});
  resumedAwaitingMove=false;
  fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
@@ -338,7 +344,7 @@ function accept(m:Move,acknowledged=false){
 scene.onTap=(i)=>{
  if(locked||blockers.size||mixActive||scene.arranging||won(attempt(state).board,goalFor(state)))return;
  if(i!==null){analytics.boot('tap');recoveryNotice='';}
- if(searching){cancelSearch();paint();}audio.prime();
+ if(searching){cancelSearch();paint();checkPosition();}audio.prime();
  if(i===null){if(scene.selected!==null)haptic();clearIntent();message(guidance());return;}
  const board=attempt(state).board;if(i>=board.length)return;
  if(scene.frozen(i)){scene.reject(i);audio.reject();haptic('land');message(scene.iceHeld===i?'Сейчас лёд расколется':'Собери цвет — лёд расколется');return;}
@@ -398,7 +404,7 @@ function askRestart(){if(stuck()){restart();return;}
   {label:'Начать заново',action:restart}
  ],fromPause?settings:undefined);
 }
-$('restart').onclick=$('notice-restart').onclick=askRestart;
+$('restart').onclick=askRestart;
 $('continue').onclick=()=>{void continueAfterWin();};
 /** A dismissed SDK screen and a resumed WebView are independent events, in either order. */
 function completePendingNext(){
@@ -433,28 +439,61 @@ async function continueAfterWin(){
  completePendingNext();
 }
 
-function showHint(m:Move){const key=adviceKey(state),free=levelFor(state).colors<=2;const next=ownHint(state,key,m,free);if(!next){hintShop();return;}const spent=state.wallet!.hints-next.wallet!.hints;if(next!==state&&!commit(next))return;if(spent)track('hint_spent',{amount:spent,balance:state.wallet!.coins,hints:state.wallet!.hints});paint();track('hint_result',{status:'FOUND'});clearIntent();scene.selected=m.from;scene.hintMove=m;audio.hint();message(guidance());}
+function pointAtHint(m:Move,source:NonNullable<typeof hintSource>){
+ clearIntent();hintSource=source;scene.selected=m.from;scene.hintMove=m;audio.hint();message(guidance());
+ fieldAccess.announce(`Перелей из колбы ${m.from+1} в колбу ${m.to+1}.`);
+}
+
+/** The saved advice is a purchase receipt, not a proof. Only a replayed winning
+ * route may charge the wallet or select the next tube, including on hidden boards. */
+function showVerifiedHint(){
+ const m=hintRoute.get(attempt(state).board,goalFor(state));
+ if(!m)return false;
+ const free=levelFor(state).colors<=2,owned=hasHintCredit(state);
+ const next=ownHint(state,adviceKey(state),m,free);
+ if(!next){track('hint_result',{status:'NO_STOCK'});hintShop();return true;}
+ const spent=state.wallet!.hints-next.wallet!.hints;
+ if(next!==state&&!commit(next)){track('hint_result',{status:'SAVE_ERROR'});return true;}
+ if(spent)track('hint_spent',{amount:spent,balance:state.wallet!.coins,hints:state.wallet!.hints});
+ const reason=free?'free':owned?'repeat':'spent';
+ paint();track('hint_result',{status:'FOUND',reason});
+ pointAtHint(m,reason);return true;
+}
 function requestHint(){
- if(scene.busy||blockers.size||locked||won(attempt(state).board,goalFor(state)))return;audio.prime();track('hint_request');
- if(stuck()){track('hint_result',{status:'UNSOLVABLE'});help(true);return;}
- const owned=state.wallet!.hintAdvice;if(owned?.key===adviceKey(state)){const legal=moveFor(attempt(state).board,owned.move.from,owned.move.to,goalFor(state));if(legal&&legal.amount===owned.move.amount&&legal.color===owned.move.color){showHint(owned.move);return;}}
- if(levelFor(state).colors>2&&!state.wallet!.hints){hintShop();return;}
- const view=knowledgeFor(state);if(hasUnknown(view)){const m=visibleHint(attempt(state).board,view!,goalFor(state));if(m){showHint(m);message('Открой следующий слой · отмена доступна');}else{track('hint_result',{status:'NO_VISIBLE_MOVE'});message('Нет доступного перелива · можно отменить ход');}return;}
- const planned=hintRoute.get(attempt(state).board,goalFor(state));if(planned){showHint(planned);return;}
- cancelSearch();const id=++requestId,revision=state.revision;searching=true;paint();message('Ищу продолжение…');
- const failed=()=>{if(id!==requestId)return;cancelSearch();paint();track('hint_result',{status:'ERROR'});message('Подсказка недоступна. Можно продолжить или отменить ход.');};
+ if(scene.busy||scene.arranging||mixActive||searching||blockers.size||locked||won(attempt(state).board,goalFor(state)))return;
+ audio.prime();track('hint_request');
+ if(stuck()){track('hint_result',{status:'UNSOLVABLE'});help();return;}
+ if(showVerifiedHint())return;
+ // No hidden colour or predicted pour length is shown. The worker may inspect
+ // the actual board to prove the route, but the UI only points at two tubes.
+ cancelSearch();cancelStall();
+ const id=++requestId,revision=state.revision,key=activeKey(state);
+ searching=true;paint();message('Ищу продолжение…');
+ const failed=(status='ERROR')=>{
+  if(id!==requestId)return;
+  cancelSearch();paint();track('hint_result',{status});
+  message(status==='UNKNOWN'?'Решение пока не найдено. Подсказка сохранена.':'Подсказка недоступна. Можно продолжить или отменить ход.');
+  checkPosition();
+ };
  try{
   worker=new SolverWorker();
   worker.onmessage=(event:MessageEvent<{result:Result;revision:number;requestId:number}>)=>{
-   if(event.data.requestId!==id||event.data.revision!==state.revision)return;
-   const result=event.data.result;cancelSearch();paint();
-   if(result.status==='FOUND'&&result.path.length&&hintRoute.set(attempt(state).board,goalFor(state),result.path)){showHint(hintRoute.get(attempt(state).board,goalFor(state))!);}
-   else if(result.status==='UNSOLVABLE'){track('hint_result',{status:'UNSOLVABLE'});deadRevision=state.revision;paint();help(true);}
-   else{track('hint_result',{status:'UNKNOWN'});message('Решение пока не найдено. Попробуй отменить ход.');}
+   if(id!==requestId)return;
+   if(event.data?.requestId!==id||event.data.revision!==revision||state.revision!==revision||activeKey(state)!==key||blockers.size){
+    cancelSearch();paint();message(guidance());checkPosition();track('hint_result',{status:'STALE'});return;
+   }
+   const result=event.data.result;
+   if(result?.status==='UNSOLVABLE'){
+    cancelSearch();track('hint_result',{status:'UNSOLVABLE'});deadRevision=state.revision;paint();help();return;
+   }
+   if(result?.status!=='FOUND'||!Array.isArray(result.path)||!result.path.length||
+      !hintRoute.set(attempt(state).board,goalFor(state),result.path)){failed('UNKNOWN');return;}
+   cancelSearch();paint();showVerifiedHint();
   };
   worker.onerror=e=>{e.preventDefault();failed();};
-  worker.onmessageerror=failed;
-  worker.postMessage({board:attempt(state).board,goal:goalFor(state),revision,requestId:id,level:activeKey(state),extra:extraCount(attempt(state))});
+  worker.onmessageerror=()=>failed();
+  searchTimer=window.setTimeout(()=>failed('TIMEOUT'),4500);
+  worker.postMessage({board:attempt(state).board,goal:goalFor(state),revision,requestId:id,level:key,extra:extraCount(attempt(state))});
  }catch{failed();}
 }
 $('hint').onclick=requestHint;
@@ -534,19 +573,78 @@ async function recoverRewards(){
 function rescueOptions(){
  return (['shuffle','tube'] as const).filter(kind=>{const b=$<HTMLButtonElement>(BOOST_UI[kind].id);return !b.disabled&&!b.hidden;}).sort((a,b)=>Number(boostStock(state.wallet!,b)>0)-Number(boostStock(state.wallet!,a)>0));
 }
-function rescueChoice(){return rescueOptions()[0];}
-function help(proven=deadRevision===state.revision){
- const a=attempt(state),options=rescueOptions(),recommended=options[0],buttons:{label:string;action:()=>void;primary?:boolean}[]=[];
- for(const kind of options){
-  const stock=boostStock(state.wallet!,kind),ui=BOOST_UI[kind];
-  buttons.push({label:stock?`${ui.action} · осталось ${stock}`:`${ui.pack} · ${ECONOMY.packPrice} монет`,primary:kind===recommended,action:kind==='shuffle'?askShuffle:askExtra});
+function restorePosition(plan:RecoveryPlan){
+ const next=applyRecovery(state,plan);
+ if(!next||!plan.path.length){
+  track('recovery_result',{status:'STALE'});close();message('Поле изменилось. Нажми помощь ещё раз.');return;
  }
- if(playerMoves(a)>0)buttons.push({label:'Отменить ход',primary:!recommended,action:()=>{activateGame('assist');undo();}});
- buttons.push({label:'Заново',action:askRestart});
- modal(proven?'Решения нет':'Если застрял',proven?'Из этой раскладки цвета уже не собрать.':'Выбери, как продолжить.',buttons);dialog.classList.add('rescue-dialog');
- message(guidance());
+ // One write for the rollback and its complimentary hint. No recharge,
+ // no replay of victory effects and no synthetic taps on Undo.
+ const saved=ownHint(next,adviceKey(next),plan.path[0],true);
+ if(!saved||!commit(saved)){
+  track('recovery_result',{status:'SAVE_ERROR'});
+  if(!locked){close();message('Не удалось сохранить. Ходы на месте.',true);}
+  return;
+ }
+ deadRevision=null;hintRoute.set(attempt(state).board,goalFor(state),plan.path);
+ activateGame('assist');audio.undo();pointAtHint(plan.path[0],'recovery');
+ track('recovery_result',{status:'RESTORED',amount:plan.steps});
 }
-$('rescue').onclick=()=>help();
+function help(){
+ if(!stuck()||locked)return;
+ const a=attempt(state),canUndo=playerMoves(a)>0,revision=state.revision;
+ const buttons:{label:string;action:()=>void;primary?:boolean}[]=[];
+ let plan:RecoveryPlan|null=null;
+ if(canUndo)buttons.push({label:'Ищу выход…',primary:true,action:()=>{
+  if(!body.isConnected||!dialog.open||locked||document.hidden||[...blockers].some(b=>b!=='dialog'))return;
+  if(revision!==state.revision||!stuck()){
+   track('recovery_result',{status:'STALE'});close();message('Поле изменилось. Нажми помощь ещё раз.');return;
+  }
+  if(plan)restorePosition(plan);
+  else{activateGame('assist');undo();}
+ }});
+ for(const kind of rescueOptions()){
+  const stock=boostStock(state.wallet!,kind),ui=BOOST_UI[kind];
+  buttons.push({label:stock?`${ui.action} · осталось ${stock}`:`${ui.pack} · ${ECONOMY.packPrice} монет`,action:kind==='shuffle'?askShuffle:askExtra});
+ }
+ buttons.push({label:'Заново',action:askRestart,primary:!canUndo});
+ const body=modal('Решения нет',canUndo?'Проверяю, сколько ходов нужно отменить.':'Попробуй другую раскладку или начни заново.',buttons);
+ dialog.classList.add('rescue-dialog');message(guidance());
+ if(!canUndo)return;
+ const primary=content.querySelector<HTMLButtonElement>('.dialog-actions .primary')!,text=body.querySelector('p')!;
+ primary.disabled=true;
+ let task:Worker|undefined,timer:number|undefined;
+ const cancel=()=>{
+  if(cancelRecovery!==cancel)return;
+  clearTimeout(timer);task?.terminate();cancelRecovery=undefined;
+  primary.disabled=false;primary.textContent='Отменить ход';
+  text.textContent='Можно бесплатно отменить последний ход.';
+ };
+ cancelRecovery=cancel;
+ const finish=(result:RecoveryPlan|null,status='NO_PLAN')=>{
+  if(cancelRecovery!==cancel)return;
+  cancel();
+  if(!dialog.open||!body.isConnected)return;
+  if(revision!==state.revision){track('recovery_result',{status:'STALE'});return;}
+  if(!result||!Number.isSafeInteger(result.steps)||result.steps<1||!Array.isArray(result.path)||!result.path.length){
+   track('recovery_result',{status});return;
+  }
+  plan=result;
+  const n=plan.steps,word=n%100>=11&&n%100<=14?'ходов':n%10===1?'ход':n%10>=2&&n%10<=4?'хода':'ходов';
+  text.textContent=`Отменим ${n} ${word} и покажем, куда перелить.`;
+  primary.textContent='Вернуться бесплатно';
+  track('recovery_offer',{amount:n});
+ };
+ try{
+  task=new RecoveryWorker();
+  task.onmessage=({data})=>finish(data);
+  task.onmessageerror=()=>finish(null,'ERROR');
+  task.onerror=e=>{e.preventDefault();finish(null,'ERROR');};
+  timer=window.setTimeout(()=>finish(null,'TIMEOUT'),4000);
+  task.postMessage({current:state.current,revision,attempts:{[activeKey(state)]:a}});
+ }catch{finish(null,'ERROR');}
+}
+$('rescue').onclick=$('notice-help').onclick=help;
 function menu(){
  const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',primary:true,action:close}]);
  const grid=document.createElement('div');grid.className='levels';

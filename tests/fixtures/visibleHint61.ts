@@ -1,6 +1,7 @@
-import {lastItem} from '../compat';
-import {goalAt,isFrozen,capacityAt,moveFor,type Board,type Goals,type Move} from './rules';
-import type {KnowledgeView} from './knowledge';
+// Historical 0.61 scorer for regression tests only. It can select a losing pour.
+import {lastItem} from '../../src/compat';
+import {goalAt,isFrozen,capacityAt,moveFor,type Board,type Goals,type Move} from '../../src/core/rules';
+import type {KnowledgeView} from '../../src/core/knowledge';
 /** Ranking reads only current top colours, visible run lengths, vessel roles and free space. */
 export function visibleHint(board:Board,view:KnowledgeView,rules?:Goals):Move|null{
  const known=new Set(view.known);let best:{from:number;to:number;score:number}|undefined;

@@ -33,9 +33,13 @@ test('discovery blends continuously at receive, with one tactile/audio cue and n
  await page.locator('#undo').click();await expect(page.locator('#hint')).toBeEnabled();expect(attempt(await saved(page)).known).toContain(1);await page.reload();await page.evaluate(async()=>{const p='/src/game/WaterScene.ts',m=await import(p),fn=m.WaterScene.prototype.positions;m.WaterScene.prototype.positions=function(){(window as any).hiddenScene=this;return fn.call(this);};});await page.locator('#home-play').click();expect(attempt(await saved(page)).known).toContain(1);await expect.poll(()=>questions(page)).toBe(3);
 });
 
-test('exploration hint never starts omniscient worker; full knowledge enables normal solver',async({page})=>{
- await open(page,34);await page.evaluate(()=>{const Original=window.Worker;(window as any).workers36=0;window.Worker=class extends Original{constructor(...args:ConstructorParameters<typeof Worker>){super(...args);(window as any).workers36++;}};});
- await hint48(page);await expect(page.locator('#status')).toContainText('Открой следующий слой');expect(await page.evaluate(()=>(window as any).workers36)).toBe(0);
+test('a proved hint only points to tubes and never uncovers the hidden layers',async({page})=>{
+ await open(page,34);
+ const before=await questions(page),initial=attempt(await saved(page));
+ expect(before).toBeGreaterThan(0);
+ await hint48(page);await expect(page.locator('#status')).toHaveText('Перелей в колбу со стрелкой');
+ expect(await questions(page)).toBe(before);
+ expect(attempt(await saved(page))).toEqual(initial);
  const hint=await page.evaluate(()=>(window as any).hiddenScene.hintMove);await tap(page,hint.to);await expect(page.locator('#hint')).toBeEnabled();expect(attempt(await saved(page)).history).toHaveLength(1);
 });
 
