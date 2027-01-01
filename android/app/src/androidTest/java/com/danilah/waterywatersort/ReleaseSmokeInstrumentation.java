@@ -1,6 +1,7 @@
 package com.danilah.waterywatersort;
 
 import android.webkit.WebView;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Bitmap;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -70,20 +71,52 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
     }
 
     // Exercise Android's virtual accessibility nodes, not canvas coordinates or DOM clicks.
-    private void accessibleClick(String name) throws Exception {
-        long until=android.os.SystemClock.uptimeMillis()+12000;
-        while(android.os.SystemClock.uptimeMillis()<until){
-            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-            if(root!=null)for(android.view.accessibility.AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(name)){
-                String t=String.valueOf(n.getText()),d=String.valueOf(n.getContentDescription());
-                if((t.startsWith(name)||d.startsWith(name))&&n.isEnabled()&&n.isClickable()&&n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return;
+    // WebView exposes virtual descendants through its node provider, but its
+    // provider need not implement findAccessibilityNodeInfosByText. Traverse
+    // the same tree as UIAutomator and still require an actual ACTION_CLICK.
+    private boolean clickNode(AccessibilityNodeInfo node, String name, int depth, int[] stats) {
+        if (node == null || depth > 64 || ++stats[0] > 1024) return false;
+        String text = String.valueOf(node.getText()), description = String.valueOf(node.getContentDescription());
+        if (text.startsWith(name) || description.startsWith(name)) {
+            stats[1]++;
+            if (node.isVisibleToUser() && node.isEnabled() && node.isClickable()) {
+                stats[2]++;
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
             }
-            Thread.sleep(150);
         }
-        fail("No clickable Android accessibility node: "+name);
+        for (int i = 0; i < node.getChildCount(); ++i) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                if (clickNode(child, name, depth + 1, stats)) return true;
+            } finally { child.recycle(); }
+        }
+        return false;
+    }
+
+    private void accessibleClick(String name) throws Exception {
+        long until = android.os.SystemClock.uptimeMillis() + 20000;
+        int[] stats = new int[3];
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) {
+                java.util.Arrays.fill(stats, 0);
+                try {
+                    if (clickNode(root, name, 0, stats)) return;
+                } finally { root.recycle(); }
+            }
+            Thread.sleep(200);
+        }
+        fail("No clickable Android accessibility node: " + name +
+            " (nodes, matches, actionable) " + java.util.Arrays.toString(stats));
     }
     private void semanticPour(MainActivity a,int from,int to,int moves)throws Exception{
-        accessibleClick("Колба "+from+".");accessibleClick("Колба "+to+".");
+        String source = "document.querySelector('[data-tube=\"" + (from - 1) + "\"]')";
+        waitFor(a, "!document.hidden && document.body.dataset.gamePaused==='false' && " +
+            source + "?.getBoundingClientRect().width>0");
+        accessibleClick("Колба "+from+".");
+        waitFor(a, source + ".getAttribute('aria-pressed')==='true'");
+        accessibleClick("Колба "+to+".");
         waitFor(a,"document.querySelector('#moves').textContent==='Ходов: "+moves+"' && !document.body.classList.contains('pouring')");
     }
 
