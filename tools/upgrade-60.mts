@@ -7,6 +7,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {layout} from '../src/game/geometry';
+import {campaign} from '../src/core/campaign';
 import {levels as current,levelByKey} from '../src/core/session';
 // Play the baseline APK using its own second puzzle, archived in 0.65.
 import type {Save} from '../src/core/session';
@@ -48,7 +49,7 @@ async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
  await reopen();await expect(page.locator('#home-play')).toHaveText('Играть · уровень 4');
  assert.deepEqual(await saved(),win);
  await play();await expect(page.locator('#level-title')).toHaveText('Уровень 4');
- const next=await saved();assert.equal(next.current,3);
+ const next=await saved();assert.equal(next.current,campaign[3]);
  for(const [k,a] of Object.entries(win.attempts))assert.deepEqual(next.attempts[k],a);
  assert.deepEqual(next.wallet,win.wallet);assert.deepEqual(next.completed,win.completed);assert.deepEqual(next.best,win.best);
  return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes,campaignVersion:win.campaignVersion},undo:true,reload:true,resumeStage:4};
@@ -57,7 +58,6 @@ async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
 // disabled before starting the candidate. Exercise the real Java bridge and
 // the SDK-unavailable path. Never click an ad or use production inventory.
 async function offlineNext(){
- const {campaign}=await import('../src/core/campaign');
  const {preparedProof}=await import('../tests/fixtures/currentProof');
  for(const stage of [4,5]){
   const index=campaign[stage-1],path=preparedProof.find(p=>p.level===index&&!p.extra)!.path;
