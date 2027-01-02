@@ -1,6 +1,7 @@
 import {expect,test} from 'vitest';
 import {visibleHint} from './fixtures/visibleHint61';
-import {campaign} from '../src/core/campaign';
+import {guideAttempt} from './guide-fixtures';
+import {campaign64} from '../src/core/campaign';
 import {hasUnknown} from '../src/core/knowledge';
 import {findRecovery} from '../src/core/recoverySearch';
 import {applyRecovery} from '../src/core/recovery';
@@ -9,8 +10,10 @@ import {solve} from '../src/core/solver';
 
 test('every former hidden-colour dead end has a verified free way back',()=>{
  const first:number[]=[],all:number[]=[];
- for(const [index,current] of campaign.entries()){
-  let s=seededRestart({...fresh(),current});
+ for(const [index,current] of campaign64.entries()){
+  // Reproduce the old 0.64 order and the original hidden board, including
+  // its bad visible-only recommendation, even after the 0.65 revision.
+  let s=seededRestart(current===81?guideAttempt('water-082@1'):{...fresh(),current});
   const seen=new Set<string>();
   for(let n=0;n<45&&hasUnknown(knowledgeFor(s));n++){
    const key=JSON.stringify(attempt(s).board);

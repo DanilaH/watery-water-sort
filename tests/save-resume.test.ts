@@ -136,10 +136,10 @@ test('version 1 is upgraded only on the next durable write, preserving the newer
  rows.set(primary,JSON.stringify(before));rows.set(backup,newest);
  const bytes=[...rows],loaded=store.load();
  expect(loaded.newerBackup).toBe(true);
- expect(loaded.state).toEqual({...pending,campaignVersion:2});
+ expect(loaded.state).toEqual({...pending,campaignVersion:3});
  expect([...rows]).toEqual(bytes);
  store.write(moved(loaded.state,levels[3].witness[1]));
- expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(2);
+ expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(3);
  expect(rows.get(backup)).toBe(newest);
  rows.set(primary,'{');
  const recovered=store.load();
@@ -165,7 +165,7 @@ test('new writes always carry the version 2 rollback guard without mutating thei
  const prior=fresh();prior.campaignVersion=1;
  store.write(prior);
  expect(prior.campaignVersion).toBe(1);
- expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(2);
+ expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(3);
  const candidate=enterLevel(prior,0);
  const snapshot=structuredClone(candidate);
  const move={...levels[0].witness[0]};

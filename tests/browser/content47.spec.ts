@@ -5,7 +5,7 @@ import legacyProof from '../../docs/audits/campaign-39/optimal.json' with {type:
 import {fresh,replay,levels,levelKey,activeKey,attempt,type Level} from '../../src/core/session';
 import {SaveStore} from '../../src/platform/storage';
 async function saved(page:Page){return page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));}
-async function openLegacy(page:Page,index=2,win=false){const s={...fresh(),current:index,completed:levels.map(l=>l.id)};s.settings.sound=false;const l=legacy[index]as Level;s.attempts[`${l.id}@1`]=replay(l,win?legacyProof.find(p=>p.level===index&&!p.extra)!.path:l.witness.slice(0,1),false);
+async function openLegacy(page:Page,index=2,win=false){const s={...fresh(),current:index,completed:levels.slice(0,index+1).map(l=>l.id)};s.settings.sound=false;const l=legacy[index]as Level;s.attempts[`${l.id}@1`]=replay(l,win?legacyProof.find(p=>p.level===index&&!p.extra)!.path:l.witness.slice(0,1),false);
  await page.addInitScript(s=>{if(sessionStorage.content47)return;sessionStorage.content47='1';localStorage.setItem('water-sort-v1',JSON.stringify(s));},s);await page.goto('/');await page.locator('#home-play').click();return s;
 }
 test('legacy Continue and restart retain the exact old board; map selection resumes the saved revision',async({page})=>{

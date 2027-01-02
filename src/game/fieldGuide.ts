@@ -1,19 +1,21 @@
 import {campaign} from '../core/campaign';
 import {playerMoves} from '../core/goalStart';
-import {CAPACITY, capacityAt, goalAt, goalList, isMini, miniIndex, moveFor, moves, sealedTube, type Board, type Move} from '../core/rules';
-import {attempt, goalFor, levelFor, levels, type Save} from '../core/session';
+import {CAPACITY, capacityAt, goalAt, goalList, iceIndex, iceOpen, isMini, miniIndex, moveFor, moves, sealedTube, type Board, type Goals, type Move} from '../core/rules';
+import {attempt, goalFor, knowledgeFor, levelFor, levels, type Save} from '../core/session';
 import {colourNames} from './AccessibleField';
 
 type Guide = {text:string; arrow?:number};
 const firstGoal=campaign.find(i=>levels[i].goal||levels[i].goals?.length);
 const firstMini=campaign.find(i=>levels[i].mini!==undefined);
+const firstIce=campaign.find(i=>levels[i].ice!==undefined);
+const firstHidden=campaign.find(i=>levels[i].hidden?.length);
 
 /** The first puzzle has two halves of each colour. Follow the board, not the
  * authored witness: either source and either empty tube are good openings. */
 function firstColour(board:Board,selected:number|null):Guide{
  if(board.some((_,i)=>sealedTube(board,i))){
   if(selected!==null&&sealedTube(board,selected))return {text:'Этот цвет собран. Выбери другую колбу'};
-  return {text:selected===null?'Собери оставшийся цвет':'Нажми на такой же цвет сверху'};
+  return {text:'Собери оставшийся цвет'};
  }
  const legal=moves(board);
  const joins=legal.filter(m=>board[m.to].length>0);
@@ -34,9 +36,23 @@ function firstColour(board:Board,selected:number|null):Guide{
  return {text:`Собери ${colourNames[choice.color]} в одну колбу`,arrow:canSwitch?choice.from:undefined};
 }
 
+// Describe a useful, whole pour. Don't suggest moving a sorted stack to
+// another empty tube, or promise both layers when only one would fit.
+const coloursPlural=['голубых','жёлтых','фиолетовых','зелёных','розовых','синих','лимонных','оранжевых'];
+function groupLesson(board:Board,rules:Goals|undefined,selected:number|null,opening:boolean):Guide{
+ const legal=moves(board,rules);
+ const move=legal.find(m=>{
+  if(m.amount<2||selected!==null&&selected!==m.from)return false;
+  const tube=board[m.from],below=tube.length-m.amount-1;
+  return below>=0&&tube[below]!==m.color&&legal.every(other=>other.from!==m.from||other.amount===m.amount);
+ });
+ if(!move)return {text:''};
+ return {text:`${move.amount===2?'Два':'Три'} ${coloursPlural[move.color]} слоя перельются вместе`,arrow:opening&&selected===null?move.from:undefined};
+}
+
 /** No hint search or spent resources. This only describes visible rules. */
 export function fieldGuide(s:Save,selected:number|null,previous?:number|null):Guide{
- const a=attempt(s),board=a.board,rules=goalFor(s),firstVisit=!s.completed.includes(levelFor(s).id);
+ const a=attempt(s),board=a.board,rules=goalFor(s),level=levelFor(s),firstVisit=!s.completed.includes(level.id);
  const early=firstVisit&&s.current===campaign[0];
  if(selected!==null){
   if(!board.some((_,to)=>moveFor(board,selected,to,rules)))return {text:'Из этой колбы пока некуда перелить'};
@@ -46,21 +62,37 @@ export function fieldGuide(s:Save,selected:number|null,previous?:number|null):Gu
   }
  }
  if(early)return firstColour(board,selected);
- if(firstVisit&&!playerMoves(a)){
-  if(s.current===firstGoal){
-   const goal=goalList(rules)[0];
-   const move=goal&&moves(board,rules).find(m=>m.to===goal.index&&(selected===null||m.from===selected));
-   return {text:selected===null?'В большую колбу собирай только её цвет':'',arrow:move&&(selected===null?move.from:move.to)};
+ if(!firstVisit)return {text:''};
+ const count=playerMoves(a);
+ if(s.current===campaign[1]&&!level.hidden&&!a.history.some(m=>m.amount>1))return groupLesson(board,rules,selected,!count);
+ if(s.current===campaign[2]&&count===1)return {text:'Кнопка «Отмена» вернёт ход'};
+ if(s.current===firstGoal&&!count){
+  const goal=goalList(rules)[0];
+  if(goal){
+   const move=moves(board,rules).find(m=>m.to===goal.index&&(selected===null||m.from===selected));
+   return {text:`Собери ${colourNames[goal.color]} в большой колбе`,arrow:move&&(selected===null?move.from:move.to)};
   }
  }
  const mini=miniIndex(rules);
- if(firstVisit&&s.current===firstMini&&mini!==undefined){
-  if(!playerMoves(a))return {text:'В маленькую колбу помещаются два слоя'};
-  if(selected===null&&board[mini].length)return {text:'В конце оставь маленькую колбу пустой'};
+ if(s.current===firstMini&&mini!==undefined){
+  if(!count)return {text:'В маленькую колбу помещаются два слоя'};
+  if(count===1&&board[mini].length)return {text:'В конце оставь маленькую колбу пустой'};
  }
- if(s.current===campaign[0]||s.current===campaign[1])return {
-  text:selected===null?'Одинаковые верхние слои льются вместе':'Лей в пустую колбу или на такой же цвет'
- };
+ const ice=iceIndex(rules);
+ if(s.current===firstIce&&ice!==undefined&&!iceOpen(rules)){
+  // Only name a colour if all of it is visible outside the frozen tube.
+  const free=level.hidden?[]:[...new Set(board.flat())].filter(c=>!board[ice].includes(c));
+  return {text:`Собери ${free.length===1?colourNames[free[0]]:'один цвет'} в одну колбу, и лёд растает`};
+ }
+ if(s.current===firstHidden&&level.hidden){
+  if(!count&&!a.known?.length)return {text:'Цвет под «?» откроется, когда окажется сверху'};
+  // It can take several pours before the first question mark reaches the top.
+  if(a.known?.length===1&&a.history.length){
+   const source=a.history[a.history.length-1].from;
+   const layers=knowledgeFor(s)?.ids[source];
+   if(layers&&layers[layers.length-1]===a.known[0])return {text:'Отмена не спрячет открытые цвета'};
+  }
+ }
  return {text:''};
 }
 
@@ -74,11 +106,9 @@ function exposedMatch(board:Board,m:Move){
 /** After a recovery the player still chooses both tubes. Keep the second
  * pointer as quiet as the first puzzle, without preselecting a source. */
 export function recoveryGuide(s:Save,m:Move,selected:number|null):Guide|undefined{
- if(levelFor(s).hidden)return;
- if(selected===m.from)return {text:'Теперь нажми на колбу со стрелкой',arrow:m.to};
- if(selected!==null)return;
+ if(levelFor(s).hidden||selected!==null&&selected!==m.from)return;
  const exposed=exposedMatch(attempt(s).board,m);
- return {text:exposed?`Открой ${exposed} слой`:'Выбери колбу под стрелкой',arrow:m.from};
+ return {text:exposed?`Открой ${exposed} слой`:'',arrow:selected===null?m.from:m.to};
 }
 
 /** Explain only the verified move. Never read below a covered layer or reveal

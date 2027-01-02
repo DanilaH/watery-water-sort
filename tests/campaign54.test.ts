@@ -27,6 +27,6 @@ test('the old finale unlocks stage 61 without losing its progress',()=>{
  const l=previous[59] as Level,key=l.id+'@'+l.version,path=proof.find(p=>p.level===59&&!p.extra)!.path;
  let s={...fresh(),current:59,completed:campaign.slice(0,60).map(i=>levels[i].id)};
  s.attempts[key]=replay(l,path,false);s.best={[key]:{history:path,extra:false}};
- s=JSON.parse(JSON.stringify(s));expect(validSave(s)).toBe(true);expect(continuation(s)).toBe(60);expect(available(s,60)).toBe(true);expect(available(s,61)).toBe(false);
- const n=startLatest({...s,current:60});expect(n.completed).toEqual(s.completed);expect(n.attempts[key]).toEqual(s.attempts[key]);expect(levelFor(n).id).toBe('water-061');expect(validSave(n)).toBe(true);
+ s=JSON.parse(JSON.stringify(s));expect(validSave(s)).toBe(true);expect(continuation(s)).toBe(campaign[60]);expect(available(s,campaign[60])).toBe(true);expect(available(s,campaign[61])).toBe(false);
+ const n=startLatest({...s,current:campaign[60]});expect(n.completed).toEqual(s.completed);expect(n.attempts[key]).toEqual(s.attempts[key]);expect(levelFor(n).id).toBe('water-071');expect(validSave(n)).toBe(true);
 });

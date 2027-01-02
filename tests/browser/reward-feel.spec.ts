@@ -114,7 +114,7 @@ test('reduced motion still collects exact progress with no stranded reward objec
  expect(await page.evaluate(()=>(window as any).waterScene.reduced)).toBe(true);
 });
 for(const [width,height]of [[320,480],[568,320]])test(`challenge label and reward counter fit ${width}x${height}`,async({page})=>{
- await page.setViewportSize({width,height});const s={...fresh(),current:7};
+ await page.setViewportSize({width,height});const s={...fresh(),current:levels.findIndex(l=>l.id==='water-036')};
  await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),s);await page.goto('/');
  await expect(page.locator('#home-challenge')).toBeVisible();await page.locator('#home-play').click();await expect(page.locator('#hard-badge')).toBeVisible();
  for(const id of ['wallet','hard-badge','settings']){const r=(await page.locator('#'+id).boundingBox())!;expect(r.x).toBeGreaterThanOrEqual(0);expect(r.y).toBeGreaterThanOrEqual(0);expect(r.x+r.width).toBeLessThanOrEqual(width);expect(r.y+r.height).toBeLessThanOrEqual(height);}

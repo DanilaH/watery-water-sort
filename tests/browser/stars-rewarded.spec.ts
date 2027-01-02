@@ -3,7 +3,7 @@ import {levelButton} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,levelKey,moved,attempt,displaySlots,seededRestart,type Save} from '../../src/core/session';
 import {settleEconomy} from '../../src/core/economy';
-import {layout} from '../../src/game/geometry';import proof from '../../docs/audits/campaign-54/optimal.json' with {type:'json'};
+import {layout} from '../../src/game/geometry';import {currentProof as proof} from '../fixtures/currentProof';
 const fake=`export class Rewarded{
  async pending(){const r=JSON.parse(localStorage.getItem('receipts14')||'[]');if(window.failRecovery14&&r.length){window.failRecovery14=false;const set=Storage.prototype.setItem;window.restoreWrite=()=>Storage.prototype.setItem=set;Storage.prototype.setItem=function(k,v){if(k.startsWith('water-sort-v1'))throw Error('full');return set.call(this,k,v)}}return r}
  async ack(token){window.ackState=JSON.parse(localStorage.getItem('water-sort-v1'));localStorage.setItem('receipts14',JSON.stringify((await this.pending()).filter(r=>r.token!==token)))}

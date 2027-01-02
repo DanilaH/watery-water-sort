@@ -34,12 +34,13 @@ import './pause55.css';
 import './motion56.css';
 import './webview.css';
 import './fieldGuide.css';
+import './menu65.css';
 import {mountAmbient} from './game/Ambient';
 import {mountHomeHero} from './game/HomeHero';
 import { Sound } from './audio/sound';
 import { WaterScene } from './game/WaterScene';
 import { goalList, goalAt, isMini, iceIndex, iceOpen, moveFor, sealedTube, won, moves, type Move } from './core/rules';
-import { attempt, levels, moved, undone, seededRestart, enterLevel, activeKey, levelByKey, levelFor, levelGoals, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
+import { attempt, levels, moved, undone, seededRestart, enterLevel, activeKey, levelByKey, levelFor, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
 import { SaveStore, NewerSave, UncertainSave } from './platform/storage';
 import {stars,targets} from './core/ratings';
 import {Rewarded,type Receipt} from './platform/rewarded';
@@ -157,14 +158,8 @@ function guidance(previous?:number|null){
   const guide=recoveryGuide(state,follow,scene.selected);
   if(guide)return guide;
  }
- if(scene.selected!==null)return scene.busy?'Следующий ход: выбери цель':fieldGuide(state,scene.selected,previous);
- if(stageNumber(state.current)===3&&playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id))return 'Любой ход можно отменить';
- if(state.current===34&&attempt(state).history.length===0&&!state.completed.includes(levels[34].id)&&hasUnknown(knowledgeFor(state)))return 'Открой цвета · отмена их не спрячет';
- if(playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id)){
-  const rules=goalFor(state),index=state.current;
-  if(index===campaign.find(i=>iceIndex(levelGoals(levels[i]))!==undefined)&&!iceOpen(rules))return 'Собери полный цвет, чтобы растопить лёд';
- }
- return fieldGuide(state,null);
+ if(scene.selected!==null&&scene.busy)return 'Следующий ход: выбери цель';
+ return fieldGuide(state,scene.selected,previous);
 }
 function cancelSearch(){clearTimeout(searchTimer);worker?.terminate();worker=undefined;requestId++;searching=false;}
 function clearSelection(){hintSource=undefined;scene.selected=null;scene.hintMove=null;}
@@ -193,18 +188,26 @@ const BOOST_UI={
  shuffle:{id:'shuffle',badge:'shuffle-count',pack:'3 перемешивания',action:'Перемешать'},
  tube:{id:'extra-tube',badge:'tube-count',pack:'3 колбы',action:'Добавить колбу'}
 } as const;
+// A player can still be in the middle of a replay after clearing the whole map.
+function campaignEnd(){
+ return state.completed.length>=campaign.length&&continuation(state)===undefined&&
+  (!state.attempts[activeKey(state)]||won(attempt(state).board,goalFor(state)));
+}
 function paint(){
  const a=attempt(state),finished=won(a.board,goalFor(state))&&!scene.busy;
  document.body.classList.toggle('home',atHome);$('home').hidden=!atHome;$('home').inert=!atHome;$('app').inert=atHome;
  homeHero?.setActive(atHome&&![...blockers].some(x=>x!=='home')&&!document.hidden,reduced.matches);
  ambient.setActive(!document.hidden&&![...blockers].some(x=>x!=='home')&&!reduced.matches);
  $('app').setAttribute('aria-hidden',String(atHome));
- $('home-play').textContent=entryRequest!==undefined?'Подготавливаем…':hasStarted()?'Продолжить':'Играть';
+ const complete=campaignEnd(),count=totalStars(state),perfect=count===campaign.length*3;
+ $('home-star-bank').hidden=count===0;
+ $('home-levels').hidden=complete;
+ $('home-play').textContent=entryRequest!==undefined?'Подготавливаем…':complete?(perfect?'Выбрать уровень':'Добрать звёзды'):hasStarted()?'Продолжить':'Играть';
  $<HTMLButtonElement>('home-play').disabled=entryRequest!==undefined;$('home-play').setAttribute('aria-busy',String(entryRequest!==undefined));
- if(entryRequest===undefined)$('home-summary').textContent=hasStarted()?`Уровень ${stageNumber(state.current)}`:'Собери каждый цвет в свою колбу';
+ if(entryRequest===undefined)$('home-summary').textContent=complete?`Все ${campaign.length} уровней пройдены`:hasStarted()?`Уровень ${stageNumber(state.current)}`:'Собери каждый цвет в свою колбу';
  const theme=themeFor(state.settings);document.body.dataset.theme=theme.id;
  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content=theme.color;
- scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(totalStars(state),pendingStars?.before);
+ scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(count,pendingStars?.before);
  $('coins').textContent=$('home-coins').textContent=String(state.wallet!.coins);
  const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2||!!hintRoute.guide(a.board,goalFor(state)),ownedAdvice=hasHintCredit(state);
  paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice||ownedAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
@@ -213,7 +216,7 @@ function paint(){
  document.body.classList.toggle('with-banner',ads.native);
  ads.surface?.(theme.light&&!blockers.has('dialog'),theme.light);ads.banner(adsAllowed);
  $('star-capacity').textContent=`/ ${levels.length*3}`;
- $('hard-badge').hidden=!isHard(state.current);$('home-challenge').hidden=!isHard(state.current);$('home-play').classList.toggle('hard-level',isHard(state.current));
+ $('hard-badge').hidden=!isHard(state.current);$('home-challenge').hidden=complete||!isHard(state.current);$('home-play').classList.toggle('hard-level',!complete&&isHard(state.current));
  scene.lockedExtra=false;scene.goal=goalFor(state);scene.slots=displaySlots(state);scene.setBoard(a.board);scene.symbols=state.settings.symbols;scene.light=theme.light;audio.setEnabled(state.settings.sound);
  document.body.classList.toggle('packed-board',displaySlots(state)>=10);document.body.classList.toggle('pouring',scene.busy);document.body.classList.toggle('dense-board',displaySlots(state)>10);document.body.classList.toggle('goal-board',goalList(goalFor(state)).length>0);document.body.classList.toggle('light',theme.light);document.body.classList.toggle('finished',finished);
  $('level-title').innerHTML=`<span>Уровень</span> <strong>${stageNumber(state.current)}</strong>`;$('moves').textContent=`Ходов: ${playerMoves(a)}`;
@@ -221,9 +224,8 @@ function paint(){
  ($('hint') as HTMLButtonElement).disabled=scene.busy||scene.arranging||mixActive||searching||finished;
  const objective=goalFor(state);
  $('board').setAttribute('aria-label','Игровое поле'+goalList(objective).map(g=>` · большая колба: ${colourNames[g.color]} цвет`).join(''));
- // Colour is carried by the receiver's liquid. Only the first ice encounter needs text.
- $('objective').textContent=iceIndex(objective)!==undefined&&!iceOpen(objective)&&state.current===levels.findIndex(l=>l.ice!==undefined)&&!state.completed.includes(levelFor(state).id)?'Собери цвет — лёд расколется':'';
- $('objective').hidden=finished||!$('objective').textContent||!!$('status').textContent;
+ $('objective').textContent='';
+ $('objective').hidden=true;
  $('star-target').hidden=false;($('star-target') as HTMLButtonElement).disabled=scene.busy;
  renderPotentialStars($('pause-stars'),stars(activeKey(state),scoreMoves(a)));
  $('earned-stars').hidden=!finished;const earned=stars(activeKey(state),scoreMoves(a));if(!finished||!$('earned-stars').classList.contains('revealing-stars'))renderResultStars($('earned-stars'),earned);$('earned-stars').setAttribute('aria-label',`${earned} из 3 звёзд`);
@@ -244,13 +246,13 @@ function paint(){
  if(dead)$('notice-help').textContent=playerMoves(a)>0?'Помощь бесплатно':'Что делать?';
  $('notice').classList.toggle('is-stuck',dead);
  $('hint').classList.toggle('rescue-highlight',dead);
- $('continue').textContent=continuation(state)===undefined?'К уровням →':'Дальше →';
+ $('continue').textContent=complete?'К уровням →':'Дальше →';
  const starGoal=$('next-star-goal'),target=targets(activeKey(state));
  starGoal.hidden=!finished||earned===3;
- const scored=scoreMoves(a)-(a.setup??0),shortBy=Math.max(1,scoreMoves(a)-(earned===1?target.two:target.three));
+ const scored=playerMoves(a),limit=(earned===1?target.two:target.three)-(a.setup??0);
  const moveWord=(n:number)=>n%100>=11&&n%100<=14?'ходов':n%10===1?'ход':n%10>=2&&n%10<=4?'хода':'ходов';
- starGoal.textContent=earned===3?'':`${scored} ${moveWord(scored)} · до ${earned+1} ★ не хватило ${shortBy} ${moveWord(shortBy)}`;
- $('finish-title').hidden=!finished;renderVictoryTitle($('finish-title'),continuation(state)===undefined?'Пройдено!':earned===3?'Идеально!':'Получилось!');
+ starGoal.textContent=earned===3?'':`${scored} ${moveWord(scored)} · ${earned+1} ★ за ${limit} ${moveWord(limit)}`;
+ $('finish-title').hidden=!finished;renderVictoryTitle($('finish-title'),complete?`${campaign.length} из ${campaign.length}`:earned===3?'Идеально!':'Получилось!');
  if(finished)message('');
  // Measure only after all layout classes, result controls and labels are final.
  syncField();
@@ -314,6 +316,7 @@ function activateGame(reason='resume'){
 }
 function resumeGame(){
  if(locked)return;
+ if(campaignEnd()){menu();return;}
  analytics.boot('play');
  // Persist the first start too, so returning without moves still says Continue.
  if(!state.attempts[activeKey(state)]&&!commit(seededRestart(state)))return;
@@ -386,7 +389,7 @@ scene.onTap=(i)=>{
  if(pending.count&&(pending.full||won(board,rules)||hasUnknown(knowledgeFor(state)))){
   message(guidance());return;
  }
- if(scene.frozen(i)){scene.reject(i);audio.reject();haptic('land');message(scene.iceHeld===i?'Сейчас лёд расколется':'Собери цвет — лёд расколется');return;}
+ if(scene.frozen(i)){scene.reject(i);audio.reject();haptic('land');message(scene.iceHeld===i?'Сейчас лёд расколется':'Собери колбу одного цвета, и лёд растает');return;}
  if(scene.selected===i){clearSelection();audio.tap();haptic();message(guidance());return;}
  if(scene.selected!==null){
   const m=moveFor(board,scene.selected,i,rules);
@@ -399,7 +402,12 @@ scene.onTap=(i)=>{
   }
  }
  scene.hintMove=null;
- if(goalAt(rules,i)){scene.reject(i);audio.reject();haptic('ui');message({...fieldGuide(state,scene.selected),text:scene.selected===null?'Большая колба принимает свой цвет. Выбери обычную':'Сюда можно лить только свой цвет'});return;}
+ const receiver=goalAt(rules,i);
+ if(receiver){
+  scene.reject(i);audio.reject();haptic('ui');
+  const text=board[i].length>=receiver.capacity?'Большая колба уже полна':scene.selected===null?'В большую колбу можно только наливать':`Сюда нужен ${colourNames[receiver.color]} цвет`;
+  message({...fieldGuide(state,scene.selected),text});return;
+ }
  if(board[i].length){const key=activeKey(state),id=String(attempt(state).startedAtRevision??'legacy');
   if(!playerDidMove(attempt(state))){try{const mark='water-select:'+key;if(localStorage.getItem(mark)!==id){localStorage.setItem(mark,id);track('attempt_first_select');}}catch{/* Optional measurement. */}}
   const previous=scene.selected;scene.selected=i;audio.tap();haptic();message(guidance(previous));}
@@ -691,7 +699,11 @@ function help(){
 }
 $('rescue').onclick=$('notice-help').onclick=help;
 function menu(){
- const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',action:close}]);
+ const completed=new Set(state.completed),complete=campaignEnd();
+ const improve=complete?campaign.find(i=>earnedStars(state,i,completed)<3):undefined;
+ const focus=improve??state.current;
+ const summary=complete?`Собрано звёзд: ${totalStars(state)} из ${levels.length*3}`:`Пройдено ${completed.size} из ${levels.length}`;
+ const body=modal('Уровни',summary,[{label:atHome||complete?'В главное меню':'Продолжить игру',action:!atHome&&complete?showHome:close}]);
  body.classList.add('campaign-map');
  const pageSize=50,pages=Math.ceil(campaign.length/pageSize);
  const nav=document.createElement('div'),jump=document.createElement('select');
@@ -710,15 +722,14 @@ function menu(){
  const scroll=document.createElement('div'),grid=document.createElement('div');
  scroll.className='map-scroll';grid.className='levels';grid.setAttribute('role','group');
  nav.append(previous,jump,next);scroll.append(grid);body.append(nav,scroll);
- const completed=new Set(state.completed);
- let page=Math.floor((stageNumber(state.current)-1)/pageSize);
+ let page=Math.floor((stageNumber(focus)-1)/pageSize);
  function renderPage(){
   replaceChildren(grid);jump.value=String(page);
   previous.disabled=page===0;next.disabled=page===pages-1;
   grid.setAttribute('aria-label','Уровни '+jump.options[page].text);
   campaign.slice(page*pageSize,(page+1)*pageSize).forEach(i=>{
    const l=levels[i],b=document.createElement('button'),done=completed.has(l.id);
-   const current=i===state.current,available=levelAvailable(state,i),hard=available&&isHard(i);
+   const current=i===focus,available=levelAvailable(state,i),hard=available&&isHard(i);
    b.type='button';b.dataset.level=l.id;b.disabled=!available;
    b.classList.add('gel-button');b.classList.toggle('completed',done);b.textContent=String(stageNumber(i));
    if(current){b.classList.add('gel-primary');b.setAttribute('aria-current','step');}
@@ -774,6 +785,7 @@ function menu(){
   if(target&&!target.disabled)target.focus();
  };
  renderPage();
+ if(complete)grid.querySelector<HTMLElement>('[aria-current=step]')?.focus({preventScroll:true});
 }
 $('menu').onclick=showHome;
 $('home-play').onclick=resumeGame;

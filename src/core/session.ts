@@ -5,6 +5,7 @@ import {emptyWallet,validWallet,type Wallet} from './economy';
 import {campaignVersion} from './campaign';
 import {archivedExtensions,extensions} from './extension';
 import levelData from './levels.json' with {type:'json'};
+import revisions64 from './levels-v64.json' with {type:'json'};
 import previousData from './levels-v47.json' with {type:'json'};
 import legacyData from './levels-v1.json' with {type:'json'};
 import { clone, validBoard, won, type Board, type Move, type Goal, goalList, type Goals, transition, iceOpen, sealedTube } from './rules';
@@ -14,7 +15,7 @@ export type Level={id:string;version:number;colors:number;seed:number;initial:Bo
 export const levels:Level[]=[...levelData as Level[],...extensions];
 /** Historical boards remain replayable; newest content is used only for a genuinely new attempt. */
 export const knownLevelId=(id:string)=>revisions.has(id);
-const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...archivedExtensions,...levels].map(l=>[`${l.id}@${l.version}`,l]));
+const byKey=new Map([...(legacyData as Level[]),...(previousData as Level[]),...(revisions64 as Level[]),...archivedExtensions,...levels].map(l=>[`${l.id}@${l.version}`,l]));
 export const allLevels=[...byKey.values()];
 const revisions=new Map<string,Level[]>();
 for(const l of allLevels){const group=revisions.get(l.id)??[];group.push(l);revisions.set(l.id,group);}
@@ -30,7 +31,7 @@ export const goalFor=(s:Pick<Save,'current'|'attempts'>)=>levelGoals(levelFor(s)
 export type Attempt = { startedAtRevision?:number; madeMove?:boolean; madeColor?:boolean; board: Board; history: Move[]; extra: boolean; extras?:number;shuffles?:Shuffle[]; setup?:number; thawed?:boolean;known?:number[] };
 export type Settings = { sound: boolean; fast: boolean; symbols: boolean; light: boolean; haptics?: boolean; theme?:ThemeId };
 export type Best = {history:Move[];extra:boolean;extras?:number;shuffles?:Shuffle[];setup?:number};
-export type Save = { wallet?:Wallet; best?:Record<string,Best>; schema: 1; campaignVersion?:1|typeof campaignVersion; unlocked?:string[]; artVersion?: number; current: number; revision: number; completed: string[]; attempts: Record<string,Attempt>; settings: Settings };
+export type Save = { wallet?:Wallet; best?:Record<string,Best>; schema: 1; campaignVersion?:1|2|typeof campaignVersion; unlocked?:string[]; artVersion?: number; current: number; revision: number; completed: string[]; attempts: Record<string,Attempt>; settings: Settings };
 export function fresh(): Save { return { wallet:emptyWallet(),schema:1,campaignVersion,artVersion:4,best:{},current:0,revision:0,completed:[],attempts:{},settings:{sound:true,fast:false,symbols:false,light:false} }; }
 export const levelKey = (i: number) => `${levels[i].id}@${levels[i].version}`;
 export function attempt(s:Pick<Save,'current'|'attempts'>): Attempt { return s.attempts[activeKey(s)] ?? {board:clone(levelFor(s).initial),history:[],extra:false}; }
@@ -68,7 +69,7 @@ function validate(value: unknown,unchanged?:(id:string,entry:object)=>boolean): 
     const s=value as Save;
     if(s.wallet!==undefined&&!validWallet(s.wallet))return false;
     if(s.schema!==1 || !Number.isInteger(s.current) || s.current<0 || s.current>=levels.length || !Number.isSafeInteger(s.revision) || s.revision<0) return false;
-    if(s.campaignVersion!==undefined&&s.campaignVersion!==1&&s.campaignVersion!==campaignVersion)return false;
+    if(s.campaignVersion!==undefined&&s.campaignVersion!==1&&s.campaignVersion!==2&&s.campaignVersion!==campaignVersion)return false;
     if(s.unlocked!==undefined&&(!Array.isArray(s.unlocked)||new Set(s.unlocked).size!==s.unlocked.length||!s.unlocked.every(id=>knownLevelId(id))))return false;
     if(!Array.isArray(s.completed) || !s.completed.every(id=>knownLevelId(id)))return false;
     if(s.settings?.haptics!==undefined&&typeof s.settings.haptics!=='boolean')return false;

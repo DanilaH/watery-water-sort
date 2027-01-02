@@ -1,17 +1,17 @@
 import {test,expect,type Page} from '@playwright/test';
-import {campaign} from '../../src/core/campaign';
-import {enterLevel,fresh} from '../../src/core/session';
+import {stageNumber} from '../../src/core/campaign';
+import {guideAttempt} from '../guide-fixtures';
 import {startGame} from './navigation';
 
 test.use({viewport:{width:320,height:480},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
-async function open(page:Page,stage:number){
- const s=enterLevel(fresh(),campaign[stage-1]);
+async function open(page:Page,stage:number|string){
+ const s=guideAttempt(stage);
  s.settings.fast=true;s.settings.sound=false;
  Object.assign(s.wallet!,{coins:0,hints:0,tubes:0,shuffles:0});
  await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),s);
  await startGame(page);
  await expect(page.locator('#hint')).toBeEnabled();
- await expect(page.locator('#level-title')).toHaveText('Уровень '+stage);
+ await expect(page.locator('#level-title')).toHaveText('Уровень '+stageNumber(s.current));
 }
 const tube=(page:Page,n:number)=>page.locator('.accessible-field button').nth(n-1);
 async function tap(page:Page,...numbers:number[]){
@@ -42,7 +42,7 @@ for(const [stage,wrong,source] of [[1,3,2],[4,1,4]])test('a mistaken opening tap
   proto.reject=function(i:number){(window as any).guideScene=this;return reject.call(this,i);};
  });
  await tap(page,wrong);
- await expect(page.locator('#status')).toContainText(stage===1?'Сначала выбери':'Выбери обычную');
+ await expect(page.locator('#status')).toContainText(stage===1?'Сначала выбери':'В большую колбу можно только наливать');
  expect(await page.evaluate(()=>(window as any).guideScene.coachTube)).toBe(source-1);
  await expect(page.locator('#moves')).toHaveText('Ходов: 0');
 });
@@ -86,8 +86,8 @@ test('a selectable source without any target announces the reason',async({page})
  await tap(page,2);await expect(page.locator('#moves')).toHaveText('Ходов: 1');
 });
 
-test('stage nine offers free help and explains the restored position on both branches',async({page})=>{
- await open(page,9);
+test('the saved 0.64 fork offers free help and explains the restored position on both branches',async({page})=>{
+ await open(page,'water-005@3');
  const help=page.locator('#notice-help'),status=page.locator('#status');
  const recovery=async(reason:string)=>{
   await expect(status).toHaveText('Так цвета не собрать');
@@ -137,4 +137,34 @@ test('the first small tube explains capacity and the empty finish on a short scr
  await tap(page,4,1);
  await expect(page.locator('#status')).toContainText('оставь маленькую колбу пустой');
  await visible(page,'mini-buffer');
+});
+
+test('the second board teaches the yellow pair, then leaves the next choice to the player',async({page})=>{
+ await open(page,2);
+ const status=page.locator('#status');
+ await expect(status).toHaveText('Два жёлтых слоя перельются вместе');
+ await visible(page,'pair');
+ await tap(page,1);await expect(status).toBeEmpty();
+ await tap(page,3);await tap(page,2);
+ await expect(status).toHaveText('Два жёлтых слоя перельются вместе');
+ await tap(page,3);
+ await expect(page.locator('#moves')).toHaveText('Ходов: 2');
+ await expect(status).toBeEmpty();
+ await expect(page.locator('.field-announcement')).toContainText('из колбы 2 в колбу 3');
+});
+
+test('the new fork guides a recovery from the actual board and stops at the obvious move',async({page})=>{
+ await open(page,11);
+ await tap(page,3,5);
+ await page.locator('#notice-help').tap();
+ await page.getByRole('button',{name:'Вернуться бесплатно'}).tap();
+ await expect(page.locator('#status')).toContainText('открыть зелёный слой');
+ await expect(page.locator('.field-announcement')).toContainText('из колбы 2 в колбу 5');
+ await expect(tube(page,2)).toHaveAttribute('aria-pressed','true');
+ await tap(page,5);
+ await expect(page.locator('#status')).toBeEmpty();
+ await expect(page.locator('#moves')).toHaveText('Ходов: 1');
+ await tap(page,1,2);
+ await expect(page.locator('#moves')).toHaveText('Ходов: 2');
+ expect((await saved(page)).wallet.hints).toBe(0);
 });

@@ -183,7 +183,7 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             js(fresh, "document.getElementById('home-levels').click()");
             waitFor(fresh, "document.querySelectorAll('.map-pages option').length===10 && document.querySelectorAll('.levels button').length===50");
             js(fresh, "document.querySelector('.map-pages button:last-child').click()");
-            waitFor(fresh, "document.querySelector('.levels button')?.dataset.level==='water-051'");
+            waitFor(fresh, "document.querySelector('.levels button')?.dataset.level==='water-053'");
             js(fresh, "(()=>{const sel=document.querySelector('.map-pages select');sel.value='9';sel.dispatchEvent(new Event('change'));})()");
             waitFor(fresh, "document.querySelector('.levels button:last-child')?.dataset.level==='water-500' && document.querySelectorAll('.levels button:disabled').length===50");
             js(fresh, "document.querySelector('.levels button:last-child').scrollIntoView({block:'end'})");

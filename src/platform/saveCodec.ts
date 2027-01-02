@@ -1,3 +1,4 @@
+import {campaignVersion} from '../core/campaign';
 import type {Move} from '../core/rules';
 import type {Save} from '../core/session';
 
@@ -36,7 +37,7 @@ export function decodeSave(raw:string|null):unknown {
   const s=JSON.parse(raw);
   if(s?.schema!==2||s.moveFormat!==FORMAT)return s;
   // Preserve forward-version checks even if a newer file uses different records.
-  if(s.campaignVersion>2||s.wallet?.version>1)return s;
+  if(s.campaignVersion>campaignVersion||s.wallet?.version>1)return s;
   for(const records of [s.attempts,s.best])if(records)
    for(const entry of Object.values(records) as {history:(number|Move)[]}[])entry.history=entry.history.map(unpack);
   delete s.moveFormat;

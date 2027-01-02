@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run ratings:check
       - run: node --import tsx tools/verify-hints-62.ts > hints-62.json
+      - run: node --import tsx tools/audit-pace-65.ts > pace-65.json
       - run: npm test
       - run: npm run build
       - uses: actions/setup-java@v4
@@ -104,6 +105,8 @@ jobs:
             ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
           - code: 64
             ref: fff3d8161f4a5ce097d462890fa3af211c26f883
+          - code: 65
+            ref: 6dcbbcbd1bedad01558b022a9498ed58c9d1535c
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [60, 64]
+        code: [60, 64, 65]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -191,7 +194,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: preview-upgrade-${{ matrix.code }}-to-65
+          name: preview-upgrade-${{ matrix.code }}-to-66
           path: upgrade-result.json
           if-no-files-found: error
 

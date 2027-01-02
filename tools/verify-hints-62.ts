@@ -6,7 +6,7 @@
  * deviations from the suggested path need separate integration tests.
  */
 import assert from 'node:assert/strict';
-import ids from '../src/core/campaign.json' with {type:'json'};
+import ids from '../src/core/campaign65.json' with {type:'json'};
 import {extraCount} from '../src/core/assist';
 import {campaign,stageNumber} from '../src/core/campaign';
 import {playerMoves} from '../src/core/goalStart';
@@ -22,7 +22,7 @@ function check(current:number,rank:number){
  let state=seededRestart({...fresh(),current});
  const level=levelFor(state),key=activeKey(state),start=attempt(state);
  assert.equal(stageNumber(current),stage,'Displayed stage');
- assert.equal(rank<ids.length?ids[rank]:'water-'+(stage===101?105:stage===105?101:stage),level.id,'Campaign identity');
+ assert.equal(ids[rank],level.id,'Campaign identity');
  assert.equal(playerMoves(start),0,'Setup must not count as a hint');
  const hidden=hasUnknown(knowledgeFor(state));
  assert.equal(hidden,!!level.hidden?.length,'Unexpected reveal at entry');
@@ -86,7 +86,7 @@ for(const [rank,current] of campaign.entries()){
  catch(error){errors.push({stage:rank+1,error:error instanceof Error?error.message:String(error)});}
 }
 const hidden=stages.filter(s=>s.hidden);
-if(ids.length!==100||levels.length!==500||campaign.length!==500||hidden.length!==67||hidden.filter(s=>s.stage<=100).length!==29)
+if(ids.length!==500||levels.length!==500||campaign.length!==500||hidden.length!==67||hidden.filter(s=>s.stage<=100).length!==29)
  errors.push({error:'Expected all 500 stages, with 29 original and 38 new hidden-colour puzzles'});
 const sum=(rows:typeof stages)=>rows.reduce((n,r)=>n+r.moves,0);
 const summary={stages:campaign.length,passed:stages.length,hiddenPassed:hidden.length,

@@ -1,15 +1,15 @@
 import {expect,test} from 'vitest';
-import {campaign} from '../src/core/campaign';
+import {guideAttempt} from './guide-fixtures';
 import {HintRoute} from '../src/core/hintRoute';
 import {applyRecovery} from '../src/core/recovery';
 import {findRecovery} from '../src/core/recoverySearch';
 import {moveFor,moves,transition} from '../src/core/rules';
-import {attempt,enterLevel,fresh,goalFor,moved,type Save} from '../src/core/session';
+import {attempt,goalFor,moved,type Save} from '../src/core/session';
 import {solve} from '../src/core/solver';
 import {recoveryGuide} from '../src/game/fieldGuide';
 
-function dead(stage:number,...sequence:[number,number][]){
- let s=enterLevel(fresh(),campaign[stage-1]);
+function dead(stage:number|string,...sequence:[number,number][]){
+ let s=guideAttempt(stage);
  for(const [from,to] of sequence)s=moved(s,moveFor(attempt(s).board,from-1,to-1,goalFor(s))!);
  return s;
 }
@@ -21,8 +21,8 @@ function restore(s:Save){
  return {start,plan,route};
 }
 
-test('on stage nine, there are precisely two extra pointers on the verified path',()=>{
- const {start,plan,route}=restore(dead(9,[1,5]));
+test('on a saved 0.64 fork, there are precisely two extra pointers on the verified path',()=>{
+ const {start,plan,route}=restore(dead('water-005@3',[1,5]));
  expect(plan.followUps).toBe(2);
  expect(route.guide(attempt(start).board)).toBeUndefined();
  let s=start;
@@ -47,7 +47,7 @@ test('on stage nine, there are precisely two extra pointers on the verified path
 
 test('a single exit, a timeout and masked colours never trigger extra advice',()=>{
  expect(findRecovery(dead(3,[2,4]))?.followUps).toBe(0);
- expect(findRecovery(dead(9,[3,5]),0)?.followUps).toBeUndefined();
+ expect(findRecovery(dead('water-005@3',[3,5]),0)?.followUps).toBeUndefined();
  const {plan,start,route}=restore(dead(15,[1,6]));
  expect(plan.followUps).toBeUndefined();
  expect(recoveryGuide(start,plan.path[0],null)).toBeUndefined();
@@ -57,7 +57,7 @@ test('a single exit, a timeout and masked colours never trigger extra advice',()
 
 test('letting go preserves the verified route, a different move invalidates it',()=>{
  for(const cancel of [false,true]){
-  const {plan,start,route}=restore(dead(9,[4,5]));
+  const {plan,start,route}=restore(dead('water-005@3',[4,5]));
   route.accepted(attempt(start).board,plan.path[0]);
   const next=attempt(moved(start,plan.path[0])).board;
   expect(route.guide([...next,[]])).toBeUndefined();

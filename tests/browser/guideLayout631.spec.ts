@@ -1,7 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {startGame} from './navigation';
-import {campaign} from '../../src/core/campaign';
-import {enterLevel,fresh} from '../../src/core/session';
+import {guideAttempt} from '../guide-fixtures';
 
 test.use({hasTouch:true,isMobile:true,viewport:{width:360,height:720}});
 
@@ -22,12 +21,12 @@ async function noticeMetrics(page:Page){
  });
 }
 
-for(const stage of [1,9])test('the guide fits below the touch targets as space changes, stage '+stage,async({page})=>{
+for(const stage of [1,2,4,6,9,14,'water-005@3'])test('the guide fits below the touch targets as space changes, stage '+stage,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
- const save=enterLevel(fresh(),campaign[stage-1]);
+ const save=guideAttempt(stage);
  await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),save);
  await startGame(page);
- if(stage===9){
+ if(stage==='water-005@3'){
   for(const i of [0,4]){
    const box=(await page.locator('.accessible-field button').nth(i).boundingBox())!;
    await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
@@ -47,7 +46,7 @@ for(const stage of [1,9])test('the guide fits below the touch targets as space c
   expect(m.fromField,label).toBeGreaterThanOrEqual(4);
   expect(m.fromField,label).toBeLessThan(100);
   expect(m.font,label).toBeGreaterThanOrEqual(height<430?13:width<=350?14:15);
-  if(stage===9)expect((await page.locator('#notice-help').boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  if(stage==='water-005@3')expect((await page.locator('#notice-help').boundingBox())!.height).toBeGreaterThanOrEqual(48);
  }
 });
 

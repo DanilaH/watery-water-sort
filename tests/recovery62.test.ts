@@ -1,5 +1,4 @@
 import {expect, test} from 'vitest';
-import {campaign} from '../src/core/campaign';
 import {playerMoves} from '../src/core/goalStart';
 import {findRecovery} from '../src/core/recoverySearch';
 import {applyRecovery} from '../src/core/recovery';
@@ -10,7 +9,15 @@ import {
 } from '../src/core/session';
 import {solve} from '../src/core/solver';
 
-const start=(stage: number)=>enterLevel(fresh(),campaign[stage-1]);
+// These branches refer to specific tube layouts, irrespective of map order.
+const start=(number:number,revision?:number)=>{
+ const state=enterLevel(fresh(),number-1);
+ if(revision!==undefined){
+  const key='water-'+String(number).padStart(3,'0')+'@'+revision;
+  state.attempts={[key]:replay(levelByKey(key)!,[],false)};
+ }
+ return state;
+};
 function pour(s: Save,from: number,to: number){
  return moved(s,moveFor(attempt(s).board,from-1,to-1,goalFor(s))!);
 }
@@ -34,10 +41,14 @@ function recover(s: Save,steps: number,maxMs?: number){
  return next;
 }
 
-test('recovery rewinds the full dead branch on stages 3 and 9 even with legal pours',()=>{
- for(const [stage,from,to,from2,to2] of [[3,2,4,3,2],[9,1,5,2,1]]){
-  const first=pour(start(stage),from,to);
-  expect(moves(attempt(first).board,goalFor(first))).toHaveLength(2);
+test('recovery rewinds the full dead branch on 003 and both editions of 005 even with legal pours',()=>{
+ for(const [s,from,to,from2,to2,remaining] of [
+  [start(3),2,4,3,2,2],
+  [start(5,3),1,5,2,1,2],
+  [start(5),3,5,4,5,1],
+ ] as const){
+  const first=pour(s,from,to);
+  expect(moves(attempt(first).board,goalFor(first))).toHaveLength(remaining);
   recover(first,1);
   const next=recover(pour(first,from2,to2),2);
   expect(playerMoves(attempt(next))).toBe(0);
@@ -46,15 +57,15 @@ test('recovery rewinds the full dead branch on stages 3 and 9 even with legal po
 });
 
 test('the closest solvable prefix can be off the authored path and survives a two-step rollback',()=>{
- const safe=pour(pour(start(22),4,1),5,1);
+ const safe=pour(pour(start(14),4,1),5,1);
  const stuck=pour(pour(safe,4,5),2,4);
  const next=recover(stuck,2);
  expect(attempt(next).history).toEqual(attempt(safe).history);
  expect(playerMoves(attempt(recover(stuck,4,0)))).toBe(0);
 });
 
-test('stages 15 and 20 retain learned colours, the existing hint balance and the journal of receipts',()=>{
- for(const stage of [15,20]){
+test('puzzles 036 and 037 retain learned colours, the existing hint balance and the journal of receipts',()=>{
+ for(const stage of [36,37]){
   const stuck=pour(start(stage),1,6);
   Object.assign(stuck.wallet!,{hints:0,tubes:0,coins:42,receipts:['earned']});
   expect(attempt(stuck).known).toEqual([1]);
@@ -65,7 +76,7 @@ test('stages 15 and 20 retain learned colours, the existing hint balance and the
 });
 
 test('zero search budget still restores a proven checkpoint on the original historical board',()=>{
- const s=start(26), key='water-008@1';
+ const s=start(8), key='water-008@1';
  expect(activeKey(s)).not.toBe(key);
  s.attempts={[key]:replay(levelByKey(key)!,[],false)};
  const stuck=pour(pour(s,2,7),3,8);
@@ -92,16 +103,16 @@ test('the last paid shuffle remains the fallback checkpoint and never grants ano
 });
 
 test('the checkpoint preserves an extra tube and the ice rules belonging to the restored board',()=>{
- const s=start(30);
+ const s=start(9);
  const extra=grantExtra(s,activeKey(s));
  const next=recover(pour(pour(extra,3,6),3,7),1);
  expect(attempt(next).extra).toBe(true);
  expect(attempt(next).board).toHaveLength(attempt(extra).board.length);
- expect(attempt(recover(pour(start(36),3,8),1)).thawed).toBe(false);
+ expect(attempt(recover(pour(start(31),3,8),1)).thawed).toBe(false);
 });
 
 test('a prepared receiver cannot be emptied by recovery even if the worker asks to undo setup',()=>{
- const s=start(4);
+ const s=start(13);
  expect(attempt(s).setup).toBe(1);
  expect(findRecovery(s)).toBeNull();
  // Exercise just the seeded fallback on a deviation, irrespective of how a caller detected a stall.

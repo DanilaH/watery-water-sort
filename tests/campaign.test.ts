@@ -1,7 +1,8 @@
 import {isHard} from '../src/core/difficulty';
 import {settleEconomy} from '../src/core/economy';
 import {test,expect} from 'vitest';
-import {campaign,stageNumber,nextLevel,continuation,available,migrateCampaign} from '../src/core/campaign';
+import {campaign,campaign64,stageNumber,nextLevel,continuation,available,migrateCampaign} from '../src/core/campaign';
+import {guideAttempt} from './guide-fixtures';
 import {fresh,levels,moved,attempt,restarted,undone,expanded,validSave,levelKey} from '../src/core/session';
 import {SaveStore} from '../src/platform/storage';
 
@@ -51,12 +52,12 @@ test('earned extra tube and hidden knowledge retain stable identity across migra
 
 test('invalid campaign metadata rejects corrupt snapshots; legacy snapshots remain accepted',()=>{
  const old=fresh();delete old.campaignVersion;expect(validSave(old)).toBe(true);
- for(const bad of [{campaignVersion:3},{unlocked:['made-up']},{unlocked:[levels[0].id,levels[0].id]},{unlocked:'water-001'}])expect(validSave({...fresh(),...bad})).toBe(false);
+ for(const bad of [{campaignVersion:4},{unlocked:['made-up']},{unlocked:[levels[0].id,levels[0].id]},{unlocked:'water-001'}])expect(validSave({...fresh(),...bad})).toBe(false);
 });
 
 test('loading an old save upgrades in memory without writing to unavailable storage',()=>{
  const old=fresh();delete old.campaignVersion;let writes=0;const store=new SaveStore({getItem:k=>k==='water-sort-v1'?JSON.stringify(old):null,setItem:()=>{writes++;throw Error('unavailable');}});
- const loaded=store.load();expect(writes).toBe(0);expect(loaded.state.campaignVersion).toBe(2);expect(loaded.state.completed).toEqual([]);expect(loaded.state.best).toEqual({});expect(loaded.state.unlocked).toEqual([levels[0].id]);
+ const loaded=store.load();expect(writes).toBe(0);expect(loaded.state.campaignVersion).toBe(3);expect(loaded.state.completed).toEqual([]);expect(loaded.state.best).toEqual({});expect(loaded.state.unlocked).toEqual([levels[0].id]);
 });
 
 
@@ -76,8 +77,37 @@ test('a 100-level finisher continues at 101 without resetting, and a mutated arc
  const before=disk.get('water-sort-v1');next.attempts[levelKey(0)].board[0].push(7);expect(()=>store.write(next)).toThrow('Invalid save');expect(disk.get('water-sort-v1')).toBe(before);
 });
 
-test('the breathing space after 100 changes order only, difficulty follows the puzzle',()=>{
- expect(campaign.slice(100,106).map(i=>levels[i].id)).toEqual(['water-105','water-102','water-103','water-104','water-101','water-106']);
+test('the first hundred ends with a safe transition and difficulty follows board identity',()=>{
+ expect(levels[campaign[100]].id).toBe('water-105');
  expect(isHard(campaign[100])).toBe(false);
- for(const stage of [105,164,174,203,221,252,292,452])expect(isHard(campaign[stage-1])).toBe(true);
+ for(const id of [101,164,174,203,221,252,292,299,401,452])expect(isHard(id-1)).toBe(true);
+ expect(isHard(7)).toBe(false); // the old 26th challenge is now a breather
+ for(let i=1;i<500;i++)if(isHard(campaign[i]))expect(isHard(campaign[i-1])).toBe(false);
+});
+
+test('each 0.64 frontier survives after navigating away, and Next skips previously won boards',()=>{
+ for(let rank=0;rank<500;rank++){
+  const completed=campaign64.slice(0,rank).map(i=>levels[i].id);
+  const old={...fresh(),current:0,campaignVersion:2 as const,completed};
+  const up=migrateCampaign(old);
+  expect(available(up,campaign64[rank])).toBe(true);
+  expect(up.completed).toEqual(completed);
+  expect(up.attempts).toEqual({});
+  const todo=new Set(completed);
+  expect(continuation(up)).toBe(campaign.find(i=>!todo.has(levels[i].id)));
+  expect(available(up,continuation(up)!)).toBe(true);
+  expect(migrateCampaign(up)).toBe(up);
+ }
+ const done={...fresh(),current:0,completed:levels.map(l=>l.id)};
+ expect(continuation(done)).toBeUndefined();
+});
+
+test('the 100-stage client retains its old frontier, spare unlocks and unfinished archived boards',()=>{
+ const old={...fresh(),campaignVersion:1 as const,completed:campaign64.slice(0,8).map(i=>levels[i].id),unlocked:['water-040']};
+ const up=migrateCampaign(old);
+ expect(available(up,campaign64[8])).toBe(true);
+ expect(available(up,39)).toBe(true);
+ expect(available(up,70)).toBe(false);
+ expect(available({...up,attempts:guideAttempt('water-071@1').attempts},70)).toBe(true);
+ expect(available(up,104)).toBe(false);
 });

@@ -23,7 +23,7 @@ test('field has no MINI/GOAL captions or symbols button; colour symbols live in 
 });
 
 test('ice blocks matching pours, opens on visible fill once and Undo restores the gate',async({page})=>{
- await page.clock.install();await open(page);await record(page);await expect(page.locator('#objective')).toHaveText('Собери цвет — лёд расколется');await tap(page,0);expect(attempt(await saved(page)).history).toHaveLength(0);
+ await page.clock.install();await open(page);await record(page);await expect(page.locator('#objective')).toBeHidden();await expect(page.locator('#status')).toHaveText('Собери жёлтый в одну колбу, и лёд растает');await tap(page,0);expect(attempt(await saved(page)).history).toHaveLength(0);
  const first=levels[28].witness[0];await move(page,first.from,first.to);await tap(page,1);await tap(page,0);expect(attempt(await saved(page)).history).toHaveLength(1);expect(isFrozen(goalFor(await saved(page)),0)).toBe(true);
  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));const unlock=levels[28].witness[1];await tap(page,unlock.from);await tap(page,unlock.to);
  expect(iceOpen(goalFor(await saved(page)))).toBe(true);expect(await page.evaluate(()=>(window as any).iceScene.iceHeld)).toBe(0);

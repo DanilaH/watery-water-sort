@@ -1,0 +1,1452 @@
+[
+  {
+    "level": 0,
+    "extra": 0,
+    "optimal": 4,
+    "lowerBound": 3,
+    "expanded": 4,
+    "states": 9,
+    "path": [
+      {
+        "from": 1,
+        "to": 2,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 5
+  },
+  {
+    "level": 0,
+    "extra": 1,
+    "optimal": 4,
+    "lowerBound": 3,
+    "expanded": 4,
+    "states": 9,
+    "path": [
+      {
+        "from": 1,
+        "to": 2,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 7
+  },
+  {
+    "level": 1,
+    "extra": 0,
+    "optimal": 8,
+    "lowerBound": 7,
+    "expanded": 19,
+    "states": 28,
+    "path": [
+      {
+        "from": 1,
+        "to": 4,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 0,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 5
+  },
+  {
+    "level": 1,
+    "extra": 1,
+    "optimal": 8,
+    "lowerBound": 7,
+    "expanded": 23,
+    "states": 77,
+    "path": [
+      {
+        "from": 1,
+        "to": 4,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 0,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 9
+  },
+  {
+    "level": 2,
+    "extra": 0,
+    "optimal": 11,
+    "lowerBound": 10,
+    "expanded": 19,
+    "states": 69,
+    "path": [
+      {
+        "from": 3,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 1,
+        "amount": 3
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 9
+  },
+  {
+    "level": 2,
+    "extra": 1,
+    "optimal": 11,
+    "lowerBound": 10,
+    "expanded": 19,
+    "states": 69,
+    "path": [
+      {
+        "from": 3,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 3,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 1,
+        "amount": 3
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 13
+  },
+  {
+    "level": 3,
+    "extra": 0,
+    "optimal": 15,
+    "lowerBound": 13,
+    "expanded": 45,
+    "states": 56,
+    "path": [
+      {
+        "from": 2,
+        "to": 6,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 1,
+        "color": 1,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 89
+  },
+  {
+    "level": 3,
+    "extra": 1,
+    "optimal": 15,
+    "lowerBound": 13,
+    "expanded": 45,
+    "states": 213,
+    "path": [
+      {
+        "from": 2,
+        "to": 6,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 1,
+        "color": 1,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 380
+  },
+  {
+    "level": 4,
+    "extra": 0,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 11,
+    "states": 72,
+    "path": [
+      {
+        "from": 2,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 7,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 6,
+        "to": 7,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 2,
+        "amount": 3
+      }
+    ],
+    "setup": 0,
+    "thawMove": 4,
+    "independentNoShorterPath": true,
+    "proofNodes": 27
+  },
+  {
+    "level": 4,
+    "extra": 1,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 11,
+    "states": 75,
+    "path": [
+      {
+        "from": 2,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 7,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 0,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 6,
+        "to": 7,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 2,
+        "amount": 3
+      }
+    ],
+    "setup": 0,
+    "thawMove": 4,
+    "independentNoShorterPath": true,
+    "proofNodes": 47
+  },
+  {
+    "level": 5,
+    "extra": 0,
+    "optimal": 8,
+    "lowerBound": 7,
+    "expanded": 9,
+    "states": 15,
+    "path": [
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 0,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 3,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 5
+  },
+  {
+    "level": 5,
+    "extra": 1,
+    "optimal": 8,
+    "lowerBound": 7,
+    "expanded": 9,
+    "states": 32,
+    "path": [
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 0,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 3,
+        "amount": 3
+      },
+      {
+        "from": 0,
+        "to": 4,
+        "color": 1,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 9
+  },
+  {
+    "level": 6,
+    "extra": 0,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 15,
+    "states": 25,
+    "path": [
+      {
+        "from": 0,
+        "to": 6,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 1,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 6,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 4,
+        "amount": 3
+      },
+      {
+        "from": 4,
+        "to": 3,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 5,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 7
+  },
+  {
+    "level": 6,
+    "extra": 1,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 16,
+    "states": 74,
+    "path": [
+      {
+        "from": 0,
+        "to": 6,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 3,
+        "to": 1,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 6,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 4,
+        "amount": 3
+      },
+      {
+        "from": 4,
+        "to": 3,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 5,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 3,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 3,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 13
+  },
+  {
+    "level": 7,
+    "extra": 0,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 30,
+    "states": 43,
+    "path": [
+      {
+        "from": 2,
+        "to": 5,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 0,
+        "amount": 3
+      },
+      {
+        "from": 3,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 6
+  },
+  {
+    "level": 7,
+    "extra": 1,
+    "optimal": 10,
+    "lowerBound": 9,
+    "expanded": 30,
+    "states": 119,
+    "path": [
+      {
+        "from": 2,
+        "to": 5,
+        "color": 4,
+        "amount": 2
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 0,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 4,
+        "color": 0,
+        "amount": 3
+      },
+      {
+        "from": 3,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 11
+  },
+  {
+    "level": 8,
+    "extra": 0,
+    "optimal": 12,
+    "lowerBound": 11,
+    "expanded": 13,
+    "states": 25,
+    "path": [
+      {
+        "from": 3,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 5,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 0,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 7
+  },
+  {
+    "level": 8,
+    "extra": 1,
+    "optimal": 12,
+    "lowerBound": 11,
+    "expanded": 13,
+    "states": 55,
+    "path": [
+      {
+        "from": 3,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 1,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 4,
+        "to": 0,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 5,
+        "amount": 2
+      },
+      {
+        "from": 5,
+        "to": 0,
+        "color": 1,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 6,
+        "color": 4,
+        "amount": 1
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 13
+  },
+  {
+    "level": 9,
+    "extra": 0,
+    "optimal": 11,
+    "lowerBound": 10,
+    "expanded": 16,
+    "states": 27,
+    "path": [
+      {
+        "from": 1,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 4,
+        "to": 1,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 0,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 7
+  },
+  {
+    "level": 9,
+    "extra": 1,
+    "optimal": 11,
+    "lowerBound": 10,
+    "expanded": 16,
+    "states": 66,
+    "path": [
+      {
+        "from": 1,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      },
+      {
+        "from": 4,
+        "to": 1,
+        "color": 0,
+        "amount": 2
+      },
+      {
+        "from": 2,
+        "to": 4,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 4,
+        "color": 5,
+        "amount": 1
+      },
+      {
+        "from": 5,
+        "to": 2,
+        "color": 3,
+        "amount": 1
+      },
+      {
+        "from": 0,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 0,
+        "color": 2,
+        "amount": 1
+      },
+      {
+        "from": 3,
+        "to": 5,
+        "color": 4,
+        "amount": 1
+      },
+      {
+        "from": 2,
+        "to": 3,
+        "color": 3,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 2,
+        "color": 2,
+        "amount": 2
+      },
+      {
+        "from": 0,
+        "to": 6,
+        "color": 1,
+        "amount": 2
+      }
+    ],
+    "setup": 0,
+    "independentNoShorterPath": true,
+    "proofNodes": 13
+  }
+]

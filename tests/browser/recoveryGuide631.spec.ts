@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
-import {campaign} from '../../src/core/campaign';
-import {attempt,enterLevel,fresh,moved,type Save} from '../../src/core/session';
+import {guideAttempt} from '../guide-fixtures';
+import {attempt,moved,type Save} from '../../src/core/session';
 import {moveFor} from '../../src/core/rules';
 import type {GameEvent} from '../../src/platform/analytics';
 import {startGame} from './navigation';
@@ -21,7 +21,7 @@ async function ready(page:Page,n:number){
  await expect(page.locator('#hint')).toBeEnabled();
 }
 async function open(page:Page,stock=0){
- let s=enterLevel(fresh(),campaign[8]);
+ let s=guideAttempt('water-005@3');
  s.settings.sound=false;s.wallet!.hints=stock;
  s=moved(s,moveFor(attempt(s).board,0,4)!);
  await page.addInitScript(save=>localStorage.setItem('water-sort-v1',JSON.stringify(save)),s);
@@ -48,6 +48,8 @@ test('only two risky decisions receive quiet, optional guidance without selectin
  if(process.env.QA_SCREENSHOT_DIR)await page.screenshot({path:process.env.QA_SCREENSHOT_DIR+'/recovery-source.png'});
  await tap(page,1);await ready(page,1);
  expect(await arrow(page)).toBe(1);
+ await expect(page.locator('#status')).toHaveText('Открой голубой слой');
+ await expect(page.locator('.field-announcement')).toContainText('из колбы 1 в колбу 2');
  await expect(tube(page,1)).toHaveAttribute('aria-pressed','true');
  if(process.env.QA_SCREENSHOT_DIR)await page.screenshot({path:process.env.QA_SCREENSHOT_DIR+'/recovery-target.png'});
  await tap(page,2);await ready(page,2);

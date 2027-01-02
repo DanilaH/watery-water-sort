@@ -24,7 +24,15 @@ if len(sys.argv)==1:
   n=a['stage']
   assert l['id']==bank[n-101]['id'] and l['version']==2 and n%10!=6
   assert len(l['initial'])<=10
- bank=bank+revisions
+ # New short interludes replace selected sprint slots without mutating v1.
+ short=json.loads(Path('src/core/levels-short.json').read_text())
+ sprints={l['id'] for l in bank[5::10]}
+ assert len(short)==len({l['id'] for l in short})==16
+ for l in short:
+  assert l['id'] in sprints and l['version']==2 and not l.get('hard')
+  assert 9<=len(l['path'])//4<=12 and len(l['initial'])<=10
+  assert all(l['initial'][g['index']] for g in l.get('goals',[l['goal']] if 'goal' in l else []))
+ bank=bank+revisions+short
 proof=[];ratings={}
 for i,l in enumerate(bank):
  if i<400:assert l['id']=='water-%03d'%(i+101) and l['version']==1

@@ -1,5 +1,6 @@
 import data from './levels-extension.json' with {type:'json'};
 import mastery from './levels-mastery.json' with {type:'json'};
+import short from './levels-short.json' with {type:'json'};
 import type {Level} from './session';
 import type {Move} from './rules';
 
@@ -16,7 +17,7 @@ const latest=new Map<string,Level>();
 const hardIds=new Set<string>();
 export const archivedExtensions:Level[]=[];
 // The second revision replaces a slot in the map, not the first revision in saves.
-for(const row of [...data,...mastery] as Packed[]){
+for(const row of [...data,...mastery,...short] as Packed[]){
  const {path,extraPath,hard,...base}=row;
  const previous=latest.get(base.id);
  if(previous)archivedExtensions.push(previous);

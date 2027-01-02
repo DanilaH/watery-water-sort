@@ -20,7 +20,7 @@ async function move(page:Page,from:number,to:number){await tap(page,from);await 
 async function questions(page:Page){return page.evaluate(()=>(window as any).hiddenScene.activeLabels.filter((l:any)=>l.text==='?').length);}
 
 test('only concealed portions carry question marks, top stays coloured even with symbols enabled',async({page})=>{
- await open(page,34,0,true);expect(await questions(page)).toBe(4);await expect(page.locator('#status')).toContainText('отмена их не спрячет');await toggleSymbols(page);expect(await questions(page)).toBe(4);
+ await open(page,34,0,true);expect(await questions(page)).toBe(4);await expect(page.locator('#status')).toContainText('Цвет под «?» откроется');await toggleSymbols(page);expect(await questions(page)).toBe(4);
  const ls=await page.evaluate(()=>{const s=(window as any).hiddenScene;return s.board.map((t:number[],i:number)=>s.layers(t,s.knowledge.ids[i],performance.now()));});expect(ls[0]).toEqual([{color:1,amount:1,reveal:0},{color:1,amount:1,reveal:0},{color:0,amount:1,reveal:1},{color:2,amount:1,reveal:1}]);
 });
 

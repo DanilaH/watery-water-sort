@@ -16,7 +16,7 @@ async function tap(page:Page,index:number){const s=await saved(page),b=(await pa
 async function move(page:Page,from:number,to:number){await tap(page,from);await tap(page,to);}
 test('first goal teaches its rules, rejects wrong colours and pouring back, survives Undo/reload',async({page})=>{
  const initial=await seed(page);await expect(page.locator('#objective')).toBeHidden();await expect(page.locator('#extra-tube')).toBeHidden();
- await move(page,1,0);await expect(page.locator('#moves')).toHaveText('Ходов: 0');await expect(page.locator('#status')).toContainText('свой цвет');
+ await move(page,1,0);await expect(page.locator('#moves')).toHaveText('Ходов: 0');await expect(page.locator('#status')).toContainText('Сюда нужен голубой цвет');
  await move(page,3,0);await expect(page.locator('#hint')).toBeEnabled();let s=await saved(page);expect(attempt(s).board[0]).toHaveLength(4);
  await move(page,0,4);expect(attempt(await saved(page)).history).toHaveLength(1);
  await page.reload();await page.locator('#home-play').click();expect(attempt(await saved(page)).board[0]).toHaveLength(4);
@@ -48,11 +48,11 @@ for(const [width,height]of [[320,480],[568,320],[390,844]])test(`large-goal fiel
  const boxes=await page.evaluate(()=>['board','feedback','continue'].map(id=>{const r=document.getElementById(id)!.getBoundingClientRect();return {id,x:r.x,y:r.y,right:r.right,bottom:r.bottom,h:r.height};}));
  for(const r of boxes){expect(r.x).toBeGreaterThanOrEqual(0);expect(r.right).toBeLessThanOrEqual(width);expect(r.bottom).toBeLessThanOrEqual(height);}
  const button=boxes[2],board=boxes[0];expect(button.h).toBeGreaterThanOrEqual(48);expect(button.y).toBeGreaterThanOrEqual(board.bottom);
- await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 34');
+ await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень '+(stageNumber(15)+1));
 });
 test('Undo out of the goal restores layers without lifting the fixed receiver',async({page})=>{
  await seed(page,12,1);await page.evaluate(async()=>{const p='/src/game/WaterScene.ts',m=await import(p),fn=m.WaterScene.prototype.animate;(window as any).goalFlights=[];m.WaterScene.prototype.animate=function(...args:any[]){(window as any).goalFlights.push(args[1]);return fn.apply(this,args);};});
- await page.locator('#undo').click();await expect(page.locator('#status')).toHaveText('В большую колбу собирай только её цвет');expect(await page.evaluate(()=>(window as any).goalFlights)).toEqual([]);expect(attempt(await saved(page)).board[0]).toEqual([]);await expect(page.locator('#hint')).toBeEnabled();
+ await page.locator('#undo').click();await expect(page.locator('#status')).toHaveText('Собери голубой в большой колбе');expect(await page.evaluate(()=>(window as any).goalFlights)).toEqual([]);expect(attempt(await saved(page)).board[0]).toEqual([]);await expect(page.locator('#hint')).toBeEnabled();
 });
 test('a goal may finish before the level; its completion neither wins nor disables remaining moves',async({page})=>{
  let s={...fresh(),current:12};for(const [from,to]of [[3,0],[2,0],[1,4]])s=moved(s,moveFor(attempt(s).board,from,to,goalFor(s))!);s.settings.sound=false;

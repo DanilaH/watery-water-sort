@@ -7,7 +7,9 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {layout} from '../src/game/geometry';
-import levels from '../src/core/levels.json' with {type:'json'};
+import {levels as current,levelByKey} from '../src/core/session';
+// Play the baseline APK using its own second puzzle, archived in 0.65.
+const levels=[current[0],levelByKey('water-002@1')!,current[2]];
 import type {Save} from '../src/core/session';
 const [mode,oldPath,newPath,evidence,expectedCode='60']=process.argv.slice(2);
 assert(['web','android'].includes(mode)&&oldPath&&newPath&&evidence,'upgrade-60.mts web|android baseline candidate report.json');
@@ -37,12 +39,12 @@ async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
  assert(before.wallet!.coins>0&&Object.keys(before.best!).length===2);assert(before.settings.fast&&before.settings.theme==='ice');
  console.log('Fixture saved; updating in place');await upgrade();await play();const resumed=await saved();
  // Migration can be persisted immediately, or at the first committed move.
- assert([before.campaignVersion,2].includes(resumed.campaignVersion));
+ assert([before.campaignVersion,3].includes(resumed.campaignVersion));
  assert.deepEqual({...resumed,campaignVersion:before.campaignVersion},before,'upgrade changed the old game before the first move');
  await page.locator('#undo').click();await ready();assert.deepEqual((await saved()).attempts[key(2)].board,[...levels[2].initial,[]]);
  for(let j=0;j<levels[2].witness.length;j++)await pour(2,j);
  await expect(page.locator('#continue')).toBeVisible();const win=await saved();
- assert.equal(win.campaignVersion,2);assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
+ assert.equal(win.campaignVersion,3);assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
  await reopen();await play();await expect(page.locator('#continue')).toBeVisible();assert.deepEqual(await saved(),win);
  return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes,campaignVersion:win.campaignVersion},undo:true,reload:true};
 }
@@ -59,7 +61,7 @@ if(mode==='web'){
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
  const baseline=meta(),from=Number(baseline.match(/versionCode=(\d+)\b/)?.[1]);
- assert([60,64].includes(from)&&from===Number(expectedCode)&&installed(baseline)&&uid(baseline));
+ assert([60,64,65].includes(from)&&from===Number(expectedCode)&&installed(baseline)&&uid(baseline));
  // Keep a single forward scoped to the current process. The Playwright Android
  // device monitor also opens ADB transports to every WebView in the guest.
  let connection:Browser|undefined,port:string|undefined;
@@ -121,11 +123,11 @@ if(mode==='web'){
    assert.deepEqual(await saved(),checkpoint,'Baseline did not persist the last move before the upgrade');
    console.log('Cold baseline state verified, revision',checkpoint.revision);
    await stop();adb('install','-r',newPath);
-   const candidate=meta();assert(/versionCode=65\b/.test(candidate));
+   const candidate=meta();assert(/versionCode=66\b/.test(candidate));
    assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));
    await launch();
   },async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from,to:65,sameInstall:true,baselineColdReload:true,...result},null,2));
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from,to:66,sameInstall:true,baselineColdReload:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}

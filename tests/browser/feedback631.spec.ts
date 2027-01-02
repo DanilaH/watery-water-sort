@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
-import {attempt, enterLevel, fresh, moved, type Save} from '../../src/core/session';
-import {campaign} from '../../src/core/campaign';
+import {attempt, fresh, moved, type Save} from '../../src/core/session';
+import {guideAttempt} from '../guide-fixtures';
 import {moveFor} from '../../src/core/rules';
 import {startGame} from './navigation';
 
@@ -36,6 +36,7 @@ for(const [width,height] of [[360,720],[320,480],[568,320]]){
   for(const n of [1,2])await page.locator('.accessible-field button').nth(n).press('Enter');
   await expect(page.locator('#earned-coins')).toHaveText(extra?'+20':'+30');
   await expect(page.locator('#next-star-goal')).toBeVisible({visible:extra});
+  if(extra)await expect(page.locator('#next-star-goal')).toHaveText('5 ходов · 3 ★ за 3 хода');
   if(!extra)await page.waitForTimeout(1900);
   await expect(page.locator('#earned-coins')).toBeVisible();
   const bounds=await page.evaluate(()=>{
@@ -57,7 +58,7 @@ for(const [width,height] of [[360,720],[320,480],[568,320]]){
 }
 
 test('short portrait shows usable secondary recovery actions without competing with free return',async({page})=>{
- const s=enterLevel(fresh(),campaign[8]);
+ const s=guideAttempt('water-005@3');
  await open(page,s,320,480,true);
  const actions=page.locator('.boosters button:visible');
  await expect(actions).toHaveCount(4);

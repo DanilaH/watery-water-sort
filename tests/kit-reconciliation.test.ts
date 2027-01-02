@@ -11,7 +11,7 @@ test('a legacy tube grant and its token are persisted together, and redelivery c
 test('an unsupported entitlement is never treated as committed',()=>{
  const s=fresh();for(const level of ['gems:future','tube:water-999@1:1',levelKey(0)])expect(reconcileReceipt(s,{token:'earned',level})).toBeUndefined();
 });
-for(const swapped of [false,true])for(const patch of [{schema:2},{wallet:{version:2}},{campaignVersion:3}])test('newer format in either slot stays read-only '+swapped+JSON.stringify(patch),()=>{
+for(const swapped of [false,true])for(const patch of [{schema:2},{wallet:{version:2}},{campaignVersion:4}])test('newer format in either slot stays read-only '+swapped+JSON.stringify(patch),()=>{
  const rows=new Map<string,string>(),store=new SaveStore({getItem:k=>rows.get(k)??null,setItem:(k,v)=>{rows.set(k,v);}});
  const s=fresh();store.write(s);store.write(s);
  rows.set('water-sort-v1'+(swapped?'-backup':''),JSON.stringify({...s,...patch}));const bytes=[...rows];

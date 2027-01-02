@@ -646,5 +646,45 @@
   "water-100@1": {
     "three": 21,
     "two": 26
+  },
+  "water-002@2": {
+    "three": 4,
+    "two": 6
+  },
+  "water-005@4": {
+    "three": 8,
+    "two": 10
+  },
+  "water-008@3": {
+    "three": 11,
+    "two": 14
+  },
+  "water-010@3": {
+    "three": 15,
+    "two": 18
+  },
+  "water-032@4": {
+    "three": 10,
+    "two": 12
+  },
+  "water-071@2": {
+    "three": 10,
+    "two": 12
+  },
+  "water-091@2": {
+    "three": 11,
+    "two": 14
+  },
+  "water-041@3": {
+    "three": 8,
+    "two": 10
+  },
+  "water-053@3": {
+    "three": 10,
+    "two": 12
+  },
+  "water-082@2": {
+    "three": 12,
+    "two": 15
   }
 }
