@@ -31,4 +31,4 @@ adb shell wm dismiss-keyguard
 adb shell wm size
 adb shell wm density
 cat upgrade-debug/provider.txt
-node --import tsx tools/upgrade-60.mts android "$1" "$2" upgrade-result.json
+node --import tsx tools/upgrade-60.mts android "$1" "$2" upgrade-result.json "${3:-60}"

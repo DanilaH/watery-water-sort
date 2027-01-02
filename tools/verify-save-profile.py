@@ -8,9 +8,11 @@ def verify(report):
     if report.get("errors") != [] or not report.get("webview"):
         raise ValueError("WebView did not complete the save profile")
     rows = report["samples"]
-    if [r["completed"] for r in rows] != [1, 20, 100]:
+    if [r["completed"] for r in rows] != [1, 20, 100, 300, 500]:
         raise ValueError("Missing campaign fixture")
     for r in rows:
+        if r["stars"] != 3 * r["completed"]:
+            raise ValueError("Failed to restore campaign stars")
         times = sorted(r["ms"])
         if len(times) != 15 or not all(math.isfinite(t) and t >= 0 for t in times):
             raise ValueError("Incomplete timings")

@@ -33,6 +33,8 @@ test('every former hidden-colour dead end has a verified free way back',()=>{
    break;
   }
  }
- expect(first).toEqual([15,20,44,62,70,80,82]);
- expect(all).toHaveLength(24);
+ expect(first.filter(x=>x<=100)).toEqual([15,20,44,62,70,80,82]);
+ expect(first).toEqual([15, 20, 44, 62, 70, 80, 82, 103, 107, 120, 122, 164, 172, 174, 190, 233, 238, 252, 277, 281, 299, 307, 312, 330, 380, 393, 492]);
+ expect(all.filter(x=>x<=100)).toHaveLength(24);
+ expect(all).toEqual([15, 20, 24, 29, 32, 44, 48, 50, 54, 56, 62, 66, 68, 70, 72, 78, 80, 82, 86, 88, 90, 96, 98, 100, 103, 107, 120, 122, 164, 172, 174, 190, 233, 238, 252, 277, 281, 299, 307, 308, 312, 330, 353, 359, 379, 380, 393, 410, 425, 473, 490, 492]);
 },30000);

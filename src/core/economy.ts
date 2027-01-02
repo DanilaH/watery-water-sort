@@ -1,6 +1,6 @@
 import {cloneData} from '../compat';
 import type {Save} from './session';
-import {levels,activeKey,attempt,levelByKey,levelFor,levelGoals} from './session';
+import {levels,knownLevelId,activeKey,attempt,levelByKey,levelFor,levelGoals} from './session';
 import {earnedStars} from './progress';
 import {validBoard,type Board,type Move} from './rules';
 export const ECONOMY={star:10,startHints:3,packHints:3,packPrice:60,adCoins:80,startTubes:3} as const;
@@ -15,11 +15,11 @@ function validCredits(credits:Wallet['hintCredits']){
   !!levelByKey(level)&&Array.isArray(keys)&&keys.length<=creditLimit&&new Set(keys).size===keys.length&&
   keys.every(k=>typeof k==='string'&&k.length<=128&&/^[01]:[0-7]{0,8}(?:\.[0-7]{0,8}){3,12}$/.test(k)));
 }
-export function validWallet(w:Wallet){return !!w&&w.version===1&&validCredits(w.hintCredits)&&integer(w.coins)&&integer(w.hints)&&(w.shuffles===undefined||integer(w.shuffles))&&(w.tubes===undefined||integer(w.tubes))&&!!w.awarded&&typeof w.awarded==='object'&&!Array.isArray(w.awarded)&&Object.entries(w.awarded).every(([id,n])=>levels.some(l=>l.id===id)&&integer(n)&&n<=3)&&Array.isArray(w.receipts)&&w.receipts.every(t=>typeof t==='string'&&t.length>0&&t.length<=100)&&new Set(w.receipts).size===w.receipts.length&&[w.adAfter,w.adAttemptAfter].every(v=>v===undefined||integer(v))&&(w.adOrder===undefined||/^coins:[a-zA-Z0-9-]{1,80}$/.test(w.adOrder))&&(w.hintAdvice===undefined||typeof w.hintAdvice.key==='string'&&w.hintAdvice.key.length<=4096&&!!w.hintAdvice.move&&['from','to','amount','color'].every(k=>integer(w.hintAdvice!.move[k as keyof Move])));}
+export function validWallet(w:Wallet){return !!w&&w.version===1&&validCredits(w.hintCredits)&&integer(w.coins)&&integer(w.hints)&&(w.shuffles===undefined||integer(w.shuffles))&&(w.tubes===undefined||integer(w.tubes))&&!!w.awarded&&typeof w.awarded==='object'&&!Array.isArray(w.awarded)&&Object.entries(w.awarded).every(([id,n])=>knownLevelId(id)&&integer(n)&&n<=3)&&Array.isArray(w.receipts)&&w.receipts.every(t=>typeof t==='string'&&t.length>0&&t.length<=100)&&new Set(w.receipts).size===w.receipts.length&&[w.adAfter,w.adAttemptAfter].every(v=>v===undefined||integer(v))&&(w.adOrder===undefined||/^coins:[a-zA-Z0-9-]{1,80}$/.test(w.adOrder))&&(w.hintAdvice===undefined||typeof w.hintAdvice.key==='string'&&w.hintAdvice.key.length<=4096&&!!w.hintAdvice.move&&['from','to','amount','color'].every(k=>integer(w.hintAdvice!.move[k as keyof Move])));}
 /** Award only the new high-water mark; called inside the same durable game transaction. */
 export function settleEconomy(s:Save):Save{
- const n=cloneData(s);n.wallet??=emptyWallet();n.wallet.tubes??=ECONOMY.startTubes;n.wallet.shuffles??=n.wallet.hints;
- for(let i=0;i<levels.length;i++){const l=levels[i],earned=earnedStars(n,i);const old=n.wallet.awarded[l.id]??0;if(earned>old){n.wallet.coins+=(earned-old)*ECONOMY.star;n.wallet.awarded[l.id]=earned;}}
+ const n={...s,wallet:s.wallet?cloneData(s.wallet):emptyWallet()};n.wallet.tubes??=ECONOMY.startTubes;n.wallet.shuffles??=n.wallet.hints;
+ const completed=new Set(n.completed);for(let i=0;i<levels.length;i++){const l=levels[i],earned=earnedStars(n,i,completed);const old=n.wallet.awarded[l.id]??0;if(earned>old){n.wallet.coins+=(earned-old)*ECONOMY.star;n.wallet.awarded[l.id]=earned;}}
  return n;
 }
 export const purchaseHints=(s:Save)=>purchaseBoost(s,'hint');

@@ -95,12 +95,20 @@ jobs:
         if: matrix.shard == 1
         run: npm run build && npx playwright test --config=playwright.production.config.ts --workers=2
 
-  baseline60:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - code: 60
+            ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
+          - code: 64
+            ref: fff3d8161f4a5ce097d462890fa3af211c26f883
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 388f2e17784ecfaea1394d2abc45d9c8305809ad
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -114,13 +122,17 @@ jobs:
       - run: chmod +x android/gradlew && cd android && ./gradlew :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: upgrade-baseline-60
+          name: upgrade-baseline-${{ matrix.code }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
           if-no-files-found: error
 
   upgrade:
-    needs: [native, baseline60]
+    needs: [native, baseline]
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [60, 64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -132,7 +144,7 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: upgrade-baseline-60
+          name: upgrade-baseline-${{ matrix.code }}
           path: baseline
       - uses: actions/download-artifact@v4
         with:
@@ -166,11 +178,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -no-snapshot -gpu host -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
-          script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)"
+          script: bash tools/android-upgrade-ci.sh baseline/app-debug.apk "$(find candidate -name app-debug.apk -print -quit)" "${{ matrix.code }}"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: preview-upgrade-diagnostics
+          name: preview-upgrade-diagnostics-${{ matrix.code }}
           path: |
             upgrade-diagnostics.json
             upgrade-display.log
@@ -179,7 +191,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: preview-upgrade-60-to-64
+          name: preview-upgrade-${{ matrix.code }}-to-65
           path: upgrade-result.json
           if-no-files-found: error
 

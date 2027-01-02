@@ -14,3 +14,5 @@ android/**/build/
 
 # Generated from the same source as the current instrumented candidate.
 android/app/src/androidTest/assets/qa61/
+
+__pycache__/

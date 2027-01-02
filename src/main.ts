@@ -692,18 +692,88 @@ function help(){
 $('rescue').onclick=$('notice-help').onclick=help;
 function menu(){
  const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',action:close}]);
- const grid=document.createElement('div');grid.className='levels';
- campaign.forEach(i=>{const l=levels[i],b=document.createElement('button'),done=state.completed.includes(l.id),available=levelAvailable(state,i);b.dataset.level=l.id;
-  b.disabled=!available;b.classList.add('gel-button');if(i===state.current)b.classList.add('gel-primary');b.textContent=String(stageNumber(i));b.classList.toggle('completed',done);if(i===state.current)b.setAttribute('aria-current','step');
-  b.setAttribute('aria-label',`Уровень ${stageNumber(i)}${l.goals?', две большие колбы':l.goal?', большая бутылка':''}${l.mini!==undefined?', мини-колба':''}${l.ice!==undefined?', лёд':''}${l.hidden?', скрытые слои':''}${done?', пройден':!available?', закрыт':''}`);
-  const earned=earnedStars(state,i);if(available&&isHard(i)){const difficulty=document.createElement('small');difficulty.className='level-hard';difficulty.textContent='Сложный';b.append(difficulty);}
-
-  const mark=document.createElement('small');mark.className='level-stars';replaceChildren(mark,...Array.from({length:3},(_,index)=>{const star=document.createElement('span');star.className='map-star';star.dataset.filled=String(index<earned);star.textContent=index<earned?'★':'☆';star.setAttribute('aria-hidden','true');return star;}));mark.setAttribute('aria-label',`${earned} из 3 звёзд`);if(done)b.append(mark);else if(i===state.current){const label=document.createElement('small');label.className='map-current';label.textContent='Текущий';b.append(label);}b.onclick=()=>switchLevel(i);grid.append(b);
- });body.append(grid);
- const current=grid.querySelector<HTMLElement>('[aria-current="step"]');
- if(current)body.scrollTop+=current.getBoundingClientRect().top-body.getBoundingClientRect().top-(body.clientHeight-current.offsetHeight)/2;
-
-
+ body.classList.add('campaign-map');
+ const pageSize=50,pages=Math.ceil(campaign.length/pageSize);
+ const nav=document.createElement('div'),jump=document.createElement('select');
+ nav.className='map-pages';nav.setAttribute('role','group');nav.setAttribute('aria-label','Страницы уровней');
+ function arrow(label:string,glyph:string){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=glyph;button.setAttribute('aria-label',label);
+  return button;
+ }
+ const previous=arrow('Предыдущие 50 уровней','‹'),next=arrow('Следующие 50 уровней','›');
+ jump.setAttribute('aria-label','Диапазон уровней');
+ for(let j=0;j<pages;j++){
+  const range=(j*pageSize+1)+'–'+Math.min((j+1)*pageSize,campaign.length);
+  jump.add(new Option(range,String(j)));
+ }
+ const scroll=document.createElement('div'),grid=document.createElement('div');
+ scroll.className='map-scroll';grid.className='levels';grid.setAttribute('role','group');
+ nav.append(previous,jump,next);scroll.append(grid);body.append(nav,scroll);
+ const completed=new Set(state.completed);
+ let page=Math.floor((stageNumber(state.current)-1)/pageSize);
+ function renderPage(){
+  replaceChildren(grid);jump.value=String(page);
+  previous.disabled=page===0;next.disabled=page===pages-1;
+  grid.setAttribute('aria-label','Уровни '+jump.options[page].text);
+  campaign.slice(page*pageSize,(page+1)*pageSize).forEach(i=>{
+   const l=levels[i],b=document.createElement('button'),done=completed.has(l.id);
+   const current=i===state.current,available=levelAvailable(state,i),hard=available&&isHard(i);
+   b.type='button';b.dataset.level=l.id;b.disabled=!available;
+   b.classList.add('gel-button');b.classList.toggle('completed',done);b.textContent=String(stageNumber(i));
+   if(current){b.classList.add('gel-primary');b.setAttribute('aria-current','step');}
+   const title=['Уровень '+stageNumber(i)];
+   if(hard)title.push('сложный');
+   if(l.goals)title.push('две большие колбы');else if(l.goal)title.push('большая бутылка');
+   if(l.mini!==undefined)title.push('мини-колба');
+   if(l.ice!==undefined)title.push('лёд');
+   if(l.hidden)title.push('скрытые слои');
+   function badge(name:string,text:string){
+    const label=document.createElement('small');label.className=name;label.textContent=text;b.append(label);
+    return label;
+   }
+   if(hard)badge('level-hard','Сложный');
+   if(done){
+    const earned=earnedStars(state,i,completed),mark=badge('level-stars','');
+    title.push('пройден',earned+' из 3 звёзд');
+    mark.setAttribute('aria-hidden','true');
+    for(let k=0;k<3;k++){
+     const star=document.createElement('span');star.className='map-star';star.dataset.filled=String(k<earned);
+     star.textContent=k<earned?'★':'☆';mark.append(star);
+    }
+   }else if(current)badge('map-current','Текущий');
+   else if(!available)title.push('закрыт');
+   b.setAttribute('aria-label',title.join(', '));b.onclick=()=>switchLevel(i);grid.append(b);
+  });
+  const current=grid.querySelector<HTMLElement>('[aria-current="step"]');
+  scroll.scrollTop=current?current.offsetTop-(scroll.clientHeight-current.offsetHeight)/2:0;
+ }
+ function turn(delta:number){
+  if(page+delta<0||page+delta>=pages)return;
+  page+=delta;renderPage();
+  if(previous.disabled||next.disabled)jump.focus({preventScroll:true});
+ }
+ previous.onclick=()=>turn(-1);next.onclick=()=>turn(1);
+ jump.onchange=()=>{page=Number(jump.value);renderPage();};
+ grid.onkeydown=event=>{
+  if(!(event.target instanceof HTMLButtonElement)||event.altKey||event.ctrlKey||event.metaKey)return;
+  const buttons=Array.from(grid.querySelectorAll('button'));
+  const columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const index=buttons.indexOf(event.target);
+  const shifts:Record<string,number>={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns};
+  let target:HTMLButtonElement|undefined;
+  if(event.key==='Home')target=buttons.find(b=>!b.disabled);
+  else if(event.key==='End')target=buttons.reverse().find(b=>!b.disabled);
+  else if(event.key==='PageUp'||event.key==='PageDown'){
+   turn(event.key==='PageUp'?-1:1);
+   target=grid.querySelector<HTMLButtonElement>('button:enabled')??undefined;
+   if(!target)jump.focus({preventScroll:true});
+  }else if(event.key in shifts)target=buttons[index+shifts[event.key]];
+  else return;
+  event.preventDefault();
+  if(target&&!target.disabled)target.focus();
+ };
+ renderPage();
 }
 $('menu').onclick=showHome;
 $('home-play').onclick=resumeGame;

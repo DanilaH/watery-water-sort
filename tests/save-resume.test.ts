@@ -127,3 +127,78 @@ test('validated history reuse never trusts a revision, a changed entry or an inv
  expect(()=>store.write(next)).toThrow('Invalid save');
  expect(store.load().state.attempts[key]).toEqual(completed.attempts[key]);
 });
+
+test('version 1 is upgraded only on the next durable write, preserving the newer backup on recovery',()=>{
+ const {rows,store}=fixture();
+ const before={...fresh(),campaignVersion:1 as const,current:3,unlocked:['water-002']};
+ const pending=moved(before,levels[3].witness[0]);
+ const newest=JSON.stringify(pending);
+ rows.set(primary,JSON.stringify(before));rows.set(backup,newest);
+ const bytes=[...rows],loaded=store.load();
+ expect(loaded.newerBackup).toBe(true);
+ expect(loaded.state).toEqual({...pending,campaignVersion:2});
+ expect([...rows]).toEqual(bytes);
+ store.write(moved(loaded.state,levels[3].witness[1]));
+ expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(2);
+ expect(rows.get(backup)).toBe(newest);
+ rows.set(primary,'{');
+ const recovered=store.load();
+ expect(recovered.recovered).toBe(true);
+ expect(recovered.state).toEqual(loaded.state);
+});
+
+test('a detached legacy writer cannot discard the first move under the new campaign',()=>{
+ const {rows,storage,store}=fixture();
+ const legacy={...fresh(),campaignVersion:1 as const,revision:123};
+ rows.set(primary,JSON.stringify(legacy));
+ const other=new SaveStore(storage),stale=other.load().state;
+ const first=moved(store.load().state,levels[0].witness[0]);
+ store.write(first);
+ const persisted=[...rows];
+ expect(()=>other.write({...stale,revision:999})).toThrow(UncertainSave);
+ expect([...rows]).toEqual(persisted);
+ expect(other.load().state).toEqual(first);
+});
+
+test('new writes always carry the version 2 rollback guard without mutating their inputs',()=>{
+ const {rows,store}=fixture();
+ const prior=fresh();prior.campaignVersion=1;
+ store.write(prior);
+ expect(prior.campaignVersion).toBe(1);
+ expect(JSON.parse(rows.get(primary)!).campaignVersion).toBe(2);
+ const candidate=enterLevel(prior,0);
+ const snapshot=structuredClone(candidate);
+ const move={...levels[0].witness[0]};
+ const advanced=moved(candidate,move);move.from=999;
+ expect(attempt(advanced).history[0]).toEqual(levels[0].witness[0]);
+ const oldAdvanced=structuredClone(advanced);
+ const solved=levels[0].witness.slice(1).reduce(moved,advanced);
+ const awarded=settleEconomy(solved);
+ expect(awarded.wallet!.coins).toBe(30);
+ expect(solved.wallet!.coins).toBe(0);
+ expect(candidate).toEqual(snapshot);
+ expect(advanced).toEqual(oldAdvanced);
+ expect(solved.best![levelKey(0)].history).not.toBe(attempt(solved).history);
+});
+
+test('the last campaign page and the final score survive a cold read and recovery',()=>{
+ const {rows,storage,store}=fixture();
+ const last=levels.length-1;
+ let state=fresh();
+ state.current=last;
+ state.completed=levels.slice(0,last).map(l=>l.id);
+ for(const m of levels[last].witness)state=moved(state,m);
+ const full=settleEconomy(state);
+ expect(full.completed).toHaveLength(500);
+ expect(continuation(full)).toBeUndefined();
+ store.write(full);
+ const loaded=new SaveStore(storage).load();
+ expect(loaded.state).toEqual(full);
+ expect(loaded.state.wallet!.awarded[levels[last].id]).toBe(3);
+ const next=enterLevel(loaded.state,0);
+ store.write(next);
+ rows.set(primary,'{');
+ const restored=new SaveStore(storage).load();
+ expect(restored.recovered).toBe(true);
+ expect(restored.state).toEqual(full);
+});

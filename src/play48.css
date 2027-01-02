@@ -90,3 +90,27 @@ body .levels button .map-current{font-size:10px;line-height:1.1}
 .explore-by-touch .accessible-field button{pointer-events:auto}
 .accessible-field button:focus-visible{outline:3px solid #fff;outline-offset:-3px;box-shadow:inset 0 0 0 5px #23466f;border-radius:12px}
 .field-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* The range selector stays outside the scrolling grid and the game toolbar. */
+body .dialog-body.campaign-map{display:flex;flex-direction:column;padding:0 16px;overflow:hidden}
+body .campaign-map>p{flex:none;margin:0 4px 6px;font-size:14px}
+.map-pages{display:flex;flex:none;align-items:center;justify-content:space-between;padding:0 3px;margin:0 3px 4px;color:var(--sheet-ink);background:var(--sheet-base);border-radius:14px;border:1px solid var(--sheet-line)}
+.map-pages button,.map-pages select{box-sizing:border-box;border:0;min-height:44px;border-radius:11px;box-shadow:none;background:transparent;color:inherit;text-align:center;font:600 16px/1.2 Rubik,sans-serif}
+body .map-pages button{min-width:44px;width:20%;font-size:27px;box-shadow:none}
+.map-pages button:disabled{opacity:.36}
+.map-pages button:enabled:active{background:#89bde833}
+.map-pages select{min-width:105px;text-align-last:center;padding:0 6px}
+.map-pages option{color:#17386c;background:white}
+.campaign-map .map-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--sheet-line) transparent}
+.campaign-map .levels{position:relative;padding:5px 5px 9px}
+.campaign-map button:focus-visible,.map-pages select:focus-visible{outline:3px solid var(--sheet-ink);outline-offset:-2px}
+body .campaign-map .levels button{scroll-margin-block:6px;padding:3px 1px}
+@media(max-width:350px),(max-height:500px){
+ body .campaign-map .levels{gap:9px}
+ body .campaign-map .levels button{font-size:21px;min-height:66px}
+}
+@media(max-height:380px){
+ body .campaign-map>p:first-child:not([role=alert]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ body .campaign-map .levels button{font-size:19px;min-height:54px}
+ body .campaign-map .levels button small{margin-top:2px}
+}

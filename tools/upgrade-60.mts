@@ -9,7 +9,7 @@ import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {layout} from '../src/game/geometry';
 import levels from '../src/core/levels.json' with {type:'json'};
 import type {Save} from '../src/core/session';
-const [mode,oldPath,newPath,evidence]=process.argv.slice(2);
+const [mode,oldPath,newPath,evidence,expectedCode='60']=process.argv.slice(2);
 assert(['web','android'].includes(mode)&&oldPath&&newPath&&evidence,'upgrade-60.mts web|android baseline candidate report.json');
 let page!:Page; // Assigned by the web/new-page or native target-selection step before play.
 const saved=():Promise<Save>=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
@@ -24,7 +24,7 @@ async function pour(n:number,step:number){
  await expect(page.locator('body')).not.toHaveClass(/pouring/);
 }
 async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
- page.setDefaultTimeout(15000);console.log('Playing the 0.60 fixture');
+ page.setDefaultTimeout(15000);console.log('Playing the previous version');
  await page.locator('#home-settings').click();await page.getByLabel('Быстрое переливание').check();
  await page.getByRole('button',{name:'Лёд',exact:true}).click();await page.locator('.dialog-close').click();await play();
  for(const n of [0,1]){
@@ -35,13 +35,16 @@ async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
  await page.locator('#extra-tube').click();await expect(page.locator('#extra-tube')).toBeEnabled();await ready();
  await pour(2,0);const before=await saved();assert.equal(before.current,2);assert.equal(before.wallet!.tubes,2);
  assert(before.wallet!.coins>0&&Object.keys(before.best!).length===2);assert(before.settings.fast&&before.settings.theme==='ice');
- console.log('Fixture saved; updating in place');await upgrade();await play();assert.deepEqual(await saved(),before,'upgrade changed the old game before the first move');
+ console.log('Fixture saved; updating in place');await upgrade();await play();const resumed=await saved();
+ // Migration can be persisted immediately, or at the first committed move.
+ assert([before.campaignVersion,2].includes(resumed.campaignVersion));
+ assert.deepEqual({...resumed,campaignVersion:before.campaignVersion},before,'upgrade changed the old game before the first move');
  await page.locator('#undo').click();await ready();assert.deepEqual((await saved()).attempts[key(2)].board,[...levels[2].initial,[]]);
  for(let j=0;j<levels[2].witness.length;j++)await pour(2,j);
  await expect(page.locator('#continue')).toBeVisible();const win=await saved();
- assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
+ assert.equal(win.campaignVersion,2);assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
  await reopen();await play();await expect(page.locator('#continue')).toBeVisible();assert.deepEqual(await saved(),win);
- return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes},undo:true,reload:true};
+ return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes,campaignVersion:win.campaignVersion},undo:true,reload:true};
 }
 if(mode==='web'){
  let dir=resolve(oldPath);const mime:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2','.png':'image/png','.wav':'audio/wav'};
@@ -55,7 +58,8 @@ if(mode==='web'){
  assert(!adb('shell','pm','list','packages',pkg).includes('package:'+pkg),'Use a fresh emulator; existing data will not be touched');
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
- const baseline=meta();assert(/versionCode=60\b/.test(baseline)&&installed(baseline)&&uid(baseline));
+ const baseline=meta(),from=Number(baseline.match(/versionCode=(\d+)\b/)?.[1]);
+ assert([60,64].includes(from)&&from===Number(expectedCode)&&installed(baseline)&&uid(baseline));
  // Keep a single forward scoped to the current process. The Playwright Android
  // device monitor also opens ADB transports to every WebView in the guest.
  let connection:Browser|undefined,port:string|undefined;
@@ -100,7 +104,7 @@ if(mode==='web'){
   console.log('Canvas 2D:',await page.evaluate(()=>!!document.querySelector<HTMLCanvasElement>('#board canvas')?.getContext('2d')));}
  async function stop(){
   // WebView queues localStorage writes. Model leaving the game before an
-  // update. A force-stop in the very same frame can kill 0.60 before a save
+  // update. A force-stop in the very same frame can kill the old version before a save
   // reaches disk, which is not an upgrade failure. Never inject or edit data.
   adb('shell','input','keyevent','KEYCODE_HOME');
   await new Promise(resolve=>setTimeout(resolve,6000));
@@ -110,18 +114,18 @@ if(mode==='web'){
  try{
   await launch();
   const result=await run(async()=>{
-   // A cold 0.60 relaunch must reproduce the exact in-memory state before
+   // A cold relaunch must reproduce the exact in-memory state before
    // installing anything. Keep the independent post-install assertion in run().
    const checkpoint=await saved();
    await stop();await launch();
-   assert.deepEqual(await saved(),checkpoint,'0.60 did not persist the last move before the upgrade');
-   console.log('Cold 0.60 state verified, revision',checkpoint.revision);
+   assert.deepEqual(await saved(),checkpoint,'Baseline did not persist the last move before the upgrade');
+   console.log('Cold baseline state verified, revision',checkpoint.revision);
    await stop();adb('install','-r',newPath);
-   const candidate=meta();assert(/versionCode=64\b/.test(candidate));
+   const candidate=meta();assert(/versionCode=65\b/.test(candidate));
    assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));
    await launch();
   },async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:64,sameInstall:true,baselineColdReload:true,...result},null,2));
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from,to:65,sameInstall:true,baselineColdReload:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}

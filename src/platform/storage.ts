@@ -1,5 +1,5 @@
 import {settleEconomy} from '../core/economy';
-import {migrateCampaign} from '../core/campaign';
+import {campaignVersion,migrateCampaign} from '../core/campaign';
 import {createWriteValidator,fresh,validSave,migrateBest,type Save} from '../core/session';
 
 export interface StorageLike {getItem(k:string):string|null;setItem(k:string,v:string):void;}
@@ -10,7 +10,8 @@ function decode(raw:string|null):unknown {
 function future(value:unknown){
   if(!value||typeof value!=='object')return false;
   const s=value as {schema?:number;campaignVersion?:number;wallet?:{version?:number}};
-  return [s.schema,s.campaignVersion,s.wallet?.version].some(n=>typeof n==='number'&&Number.isInteger(n)&&n>1);
+  const newer=(n:unknown,max:number)=>typeof n==='number'&&Number.isInteger(n)&&n>max;
+  return newer(s.schema,1)||newer(s.wallet?.version,1)||newer(s.campaignVersion,campaignVersion);
 }
 export class UncertainSave extends Error {}
 export class NewerSave extends Error {}
@@ -63,7 +64,8 @@ export class SaveStore {
     const head=last&&last.primary===primary&&last.backup===backup?last:inspect(primary,backup).baseline;
     if((last&&last.bytes!==head.bytes)||s.revision<head.revision)throw new UncertainSave();
 
-    const bytes=JSON.stringify(s);
+    // Even a legacy snapshot passed directly to write must protect its new slots on rollback.
+    const bytes=JSON.stringify(migrateCampaign(s));
     // Never rotate a stale or damaged primary over the only good recovery point.
     if(head.bytes!==null&&head.bytes!==backup)storage.setItem(BACKUP,head.bytes);
     try{storage.setItem(PRIMARY,bytes);}catch(error){

@@ -72,7 +72,11 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
     }
 
     private void waitFor(MainActivity activity, String expression) throws Exception {
-        long deadline = System.currentTimeMillis() + 30000;
+        waitFor(activity, expression, 30000);
+    }
+
+    private void waitFor(MainActivity activity, String expression, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
             if ("true".equals(js(activity, "Boolean(" + expression + ")"))) return;
             Thread.sleep(200);
@@ -175,16 +179,27 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             MainActivity fresh = launch();
             waitFor(fresh, "document.body?.hasAttribute('data-app-ready') && document.querySelector('#startup-retry').hidden && document.querySelector('#home-play')?.textContent === 'Продолжить'");
             assertEquals(saved, js(fresh, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
+            // Inspect the shipped map, without granting any progress to this profile.
+            js(fresh, "document.getElementById('home-levels').click()");
+            waitFor(fresh, "document.querySelectorAll('.map-pages option').length===10 && document.querySelectorAll('.levels button').length===50");
+            js(fresh, "document.querySelector('.map-pages button:last-child').click()");
+            waitFor(fresh, "document.querySelector('.levels button')?.dataset.level==='water-051'");
+            js(fresh, "(()=>{const sel=document.querySelector('.map-pages select');sel.value='9';sel.dispatchEvent(new Event('change'));})()");
+            waitFor(fresh, "document.querySelector('.levels button:last-child')?.dataset.level==='water-500' && document.querySelectorAll('.levels button:disabled').length===50");
+            js(fresh, "document.querySelector('.levels button:last-child').scrollIntoView({block:'end'})");
+            screenshot(fresh,"map-500");
+            js(fresh, "document.querySelector('.dialog-close').click()");
+            waitFor(fresh,"!document.querySelector('#dialog').open");
             // This asset exists only in the optimized validation test APK.
             if (java.util.Arrays.asList(getContext().getAssets().list("qa61")).contains("profile.js")) {
                 try (java.io.InputStream asset=getContext().getAssets().open("qa61/profile.js")) {
                     String script=new String(asset.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
                     js(fresh,script+";WaterProfile61.profile().then(p=>window.__saveProfile=p);void 0");
-                    waitFor(fresh,"window.__saveProfile");
+                    waitFor(fresh,"window.__saveProfile",120000);
                     String data=js(fresh,"window.__saveProfile");
                     File file=new File(getTargetContext().getExternalFilesDir(null),"release-smoke/save-profile.json");
                     try(FileOutputStream out=new FileOutputStream(file)){out.write(data.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-                    assertTrue(data, "true".equals(js(fresh,"__saveProfile.errors.length===0 && __saveProfile.samples.length===3")));
+                    assertTrue(data, "true".equals(js(fresh,"__saveProfile.errors.length===0 && __saveProfile.samples.length===5")));
                 }
             }
             runOnMainSync(fresh::finish);
