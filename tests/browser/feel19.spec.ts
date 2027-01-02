@@ -20,11 +20,11 @@ test('potential stars react to overspending and Undo; exact conditions remain re
  await expect(page.locator('#star-target [data-filled=true]')).toHaveCount(2);await expect(page.locator('#star-target .star-lost')).toHaveCount(1);
  await page.locator('#undo').click();await expect(page.locator('#star-target [data-filled=true]')).toHaveCount(3);await stars48(page);await expect(page.getByRole('heading',{name:'Звёзды за уровень'})).toBeVisible();await expect(page.locator('.dialog-body')).toContainText('До 3 ходов');await expect(page.locator('.dialog-body')).toContainText('До 5 ходов');await page.getByRole('button',{name:'Понятно',exact:true}).click();await expect(page.getByRole('heading',{name:'Пауза',exact:true})).toBeVisible();
 });
-test('word, stars, fountains and breathing next button coexist, with continuing idle movement',async({page})=>{
+test('word, stars and fountains stay animated while the next button stays still',async({page})=>{
  await open(page,0,true);const last=levels[0].witness.at(-1)!;await move(page,last.from,last.to);await expect(page.locator('#continue')).toBeVisible();
  await expect(page.locator('#victory-effects')).toBeVisible();await expect.poll(()=>page.locator('#earned-stars .lit').count()).toBe(3);
  const styles=await page.evaluate(()=>({letters:document.querySelectorAll('.victory-letter').length,wave:getComputedStyle(document.querySelector('.victory-letter-wave')!).animationName,star:getComputedStyle(document.querySelector('.result-star .star-spark')!).animationName,next:getComputedStyle(document.getElementById('continue')!).animationName,nextSkin:getComputedStyle(document.getElementById('continue')!,'::before').animationName}));
- expect(styles.letters).toBe('Идеально!'.length);expect(styles.wave).toBe('letter-wave');expect(styles.star).toBe('star-idle');expect(styles.next).toBe('none');expect(styles.nextSkin).toBe('gel-continue-breathe');
+ expect(styles.letters).toBe('Идеально!'.length);expect(styles.wave).toBe('letter-wave');expect(styles.star).toBe('star-idle');expect(styles.next).toBe('none');expect(styles.nextSkin).toBe('none');
  const hitBefore=(await page.locator('#continue').boundingBox())!;const a=await page.locator('.victory-letter-wave').first().evaluate(e=>e.getBoundingClientRect().y);await page.waitForTimeout(300);const b=await page.locator('.victory-letter-wave').first().evaluate(e=>e.getBoundingClientRect().y);expect(Math.abs(a-b)).toBeGreaterThan(.05);const hitAfter=(await page.locator('#continue').boundingBox())!;for(const key of ['x','y','width','height'] as const)expect(Math.abs(hitBefore[key]-hitAfter[key])).toBeLessThan(.01);
  await page.locator('#continue').click();await expect(page.locator('#victory-effects')).toHaveCount(0);
 });
