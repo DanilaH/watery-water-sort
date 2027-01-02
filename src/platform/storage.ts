@@ -1,12 +1,10 @@
+import {encodeSave,decodeSave} from './saveCodec';
 import {settleEconomy} from '../core/economy';
 import {campaignVersion,migrateCampaign} from '../core/campaign';
 import {createWriteValidator,fresh,validSave,migrateBest,type Save} from '../core/session';
 
 export interface StorageLike {getItem(k:string):string|null;setItem(k:string,v:string):void;}
 const PRIMARY='water-sort-v1', BACKUP=PRIMARY+'-backup';
-function decode(raw:string|null):unknown {
-  try{return raw===null?null:JSON.parse(raw);}catch{return null;}
-}
 function future(value:unknown){
   if(!value||typeof value!=='object')return false;
   const s=value as {schema?:number;campaignVersion?:number;wallet?:{version?:number}};
@@ -15,12 +13,12 @@ function future(value:unknown){
 }
 export class UncertainSave extends Error {}
 export class NewerSave extends Error {}
-type Baseline={primary:string|null;backup:string|null;bytes:string|null;revision:number};
+type Baseline={compact?:string;primary:string|null;backup:string|null;bytes:string|null;revision:number};
 
 // Pick one complete snapshot. Never combine moves, balances or receipt IDs across revisions.
 // Settings in old saves can share a revision, so the primary wins ties.
 function inspect(primary:string|null,backup:string|null,check=validSave){
-  const a=decode(primary),b=decode(backup);
+  const a=decodeSave(primary),b=decodeSave(backup);
   if(future(a)||future(b))throw new NewerSave();
   const current=check(a)?a:undefined;
   // An older backup cannot win. Avoid replaying its full campaign on every launch.
@@ -28,6 +26,9 @@ function inspect(primary:string|null,backup:string|null,check=validSave){
   const recovered=(!current||typeof revision==='number'&&revision>current.revision)&&check(b);
   const state=recovered?b:current;
   const baseline:Baseline={primary,backup,bytes:recovered?backup:current?primary:null,revision:state?.revision??-1};
+  // Repack a very large legacy primary before its first rotation. Two plain
+  // copies can exceed the WebView quota even when the new save fits easily.
+  if(current&&!recovered&&primary&&primary.length>1024*1024)baseline.compact=encodeSave(current);
   return {state,baseline,recovered,newerBackup:recovered&&!!current};
 }
 
@@ -65,9 +66,10 @@ export class SaveStore {
     if((last&&last.bytes!==head.bytes)||s.revision<head.revision)throw new UncertainSave();
 
     // Even a legacy snapshot passed directly to write must protect its new slots on rollback.
-    const bytes=JSON.stringify(migrateCampaign(s));
+    const bytes=encodeSave(migrateCampaign(s));
     // Never rotate a stale or damaged primary over the only good recovery point.
-    if(head.bytes!==null&&head.bytes!==backup)storage.setItem(BACKUP,head.bytes);
+    const previous=head.compact??head.bytes;
+    if(previous!==null&&previous!==backup)storage.setItem(BACKUP,previous);
     try{storage.setItem(PRIMARY,bytes);}catch(error){
       let actual;try{actual=storage.getItem(PRIMARY);}catch{throw new UncertainSave();}
       if(actual!==bytes){if(actual===primary)throw error;throw new UncertainSave();}

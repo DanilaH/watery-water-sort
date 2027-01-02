@@ -43,7 +43,9 @@ export async function profile(){
    if(restored.corrupt||restored.recovered||restored.state.revision!==fixture.revision+16||
       stars!==3*(i+1)||restored.state.wallet!.coins!==fixture.wallet!.coins)throw Error('Profile did not round-trip '+i);
    const sorted=[...ms].sort((a,b)=>a-b);
-   samples.push({completed:i+1,stars,bytes:new Blob([JSON.stringify(fixture)]).size,ms,median:sorted[7],p90:sorted[13]});
+   const bytes=new Blob([storage.getItem('water-sort-v1')!]).size;
+   if(i===499&&bytes>400000)throw Error('Campaign history did not compact');
+   samples.push({completed:i+1,stars,bytes,ms,median:sorted[7],p90:sorted[13]});
   }
  }catch(e){errors.push(String(e));}finally{reset();}
  return {scope:'settleEconomy + SaveStore.write; alternating move/undo, no rendering or input latency',webview:navigator.userAgent,samples,errors};

@@ -57,6 +57,10 @@ def click(label, prefix=False, capture=None):
             if len(nums)==4 and nums[2]>nums[0] and nums[3]>nums[1] and n.get('enabled')=='true' and n.get('clickable')=='true':
                 if capture:
                     shot(capture)
+                    # A launcher ANR can appear during the two-second capture.
+                    # Reacquire Play after the existing system-only Wait handler.
+                    if launcher_wait(read_tree()):
+                        break
                 adb('shell','input','tap',str((nums[0]+nums[2])//2),str((nums[1]+nums[3])//2))
                 time.sleep(2)
                 return
