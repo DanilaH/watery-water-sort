@@ -69,8 +69,11 @@ test('all campaign role layouts reuse bounded glass/label pools and keep one liv
 });
 
 
-test('the sampled mini trap explains free Undo; a mocked rewarded buffer preserves the move and restores legal options',async({page})=>{
- await page.clock.install();await open(page,23,0,true);await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));await tap(page,3);await tap(page,0);await advanceFrames(page,'auditScene',1200);await expect(page.locator('#status')).toContainText('Нет доступных ходов');await expect(page.locator('#status')).toContainText('отменить');await expect(page.locator('#undo')).toBeEnabled();expect(moves(attempt(await saved(page)).board,goalFor(await saved(page)))).toHaveLength(0);
+test('the sampled mini trap offers free help and Undo; a mocked rewarded buffer preserves the move and restores legal options',async({page})=>{
+ await page.clock.install();await open(page,23,0,true);await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));await tap(page,3);await tap(page,0);await advanceFrames(page,'auditScene',1200);await expect(page.locator('#status')).toContainText('Нет доступных ходов');
+ const help=page.locator('#notice-help');
+ await expect(help).toBeVisible();await expect(help).toHaveAccessibleName('Помощь бесплатно');await expect(help).toBeEnabled();
+ await expect(page.locator('#undo')).toBeEnabled();expect(moves(attempt(await saved(page)).board,goalFor(await saved(page)))).toHaveLength(0);
  await page.locator('#undo').click();await advanceFrames(page,'auditScene',1200);expect(attempt(await saved(page)).board).toEqual(legacy[23].initial);await expect(page.locator('#moves')).toHaveText('Ходов: 0');
  await tap(page,3);await tap(page,0);await advanceFrames(page,'auditScene',1200);await mockReward(page);await page.locator('#extra-tube').click();await expect(page.locator('dialog')).toBeHidden();const s=await saved(page);expect(attempt(s).history).toHaveLength(1);expect(attempt(s).extra).toBe(true);expect(moves(attempt(s).board,goalFor(s)).length).toBeGreaterThan(0);await page.clock.resume();
 });

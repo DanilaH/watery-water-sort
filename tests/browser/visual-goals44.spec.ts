@@ -1,7 +1,7 @@
 import {hint48,home48,stars48} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,attempt,levelKey,seededRestart,goalFor,displaySlots,moved} from '../../src/core/session';
-import {goalList,moveFor} from '../../src/core/rules';import {goalStart,playerMoves} from '../../src/core/goalStart';import {targets} from '../../src/core/ratings';import proof from '../../docs/audits/campaign-54/prepared.json' with {type:'json'};
+import {goalList,moveFor,moves} from '../../src/core/rules';import {goalStart,playerMoves} from '../../src/core/goalStart';import {targets} from '../../src/core/ratings';import proof from '../../docs/audits/campaign-54/prepared.json' with {type:'json'};
 async function saved(page:Page){return page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));}
 async function open(page:Page,index:number,win=false,firstVisit=false){let s={...fresh(),current:index,completed:levels.filter((_,i)=>!firstVisit||i!==index).map(l=>l.id)};s.settings.sound=false;
  if(win){s=seededRestart(s);for(const m of proof.find(p=>p.level===index&&!p.extra)!.path)s=moved(s,m);}
@@ -24,7 +24,14 @@ test('select and replay start filled; Undo cannot remove setup; hint and star sc
  await tap(page,m.to);await expect(page.locator('#moves')).toHaveText('Ходов: 1');await expect(page.locator('#hint')).toBeEnabled();await page.locator('#undo').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page))).toEqual({...attempt(before),madeMove:true});await expect(page.locator('#undo')).toBeDisabled();
  await home48(page);await page.locator('#home-levels').click();await expect(page.locator('.level-mechanic')).toHaveCount(0);await expect(page.locator('.levels')).not.toContainText(/ходов|Мини|Цель/);await page.locator('[data-level="water-013"]').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page)).board[0].length).toBeGreaterThan(0);
 });
-test('selection feedback is visual after tutorial; completed result avoids duplicate counters',async({page})=>{
+test('selection after tutorial explains only a blocked source; completed result avoids duplicate counters',async({page})=>{
  await open(page,12,true);await expect(page.locator('#continue')).toBeVisible();await expect(page.locator('#status')).toHaveText('');await expect(page.locator('#earned-stars')).toHaveText('★★★');await expect(page.locator('#moves')).toHaveText(`Ходов: ${proof.find(p=>p.level===12&&!p.extra)!.optimal}`);
- await home48(page);await expect(page.locator('#home-summary')).toHaveText('Уровень 4');await page.locator('#home-levels').click();await page.locator('[data-level="water-014"]').click();const s=await saved(page),i=attempt(s).board.findIndex((t,i)=>t.length>0&&!goalList(goalFor(s)).some(g=>g.index===i));await tap(page,i);await expect(page.locator('#status')).toHaveText('');
+ await home48(page);await expect(page.locator('#home-summary')).toHaveText('Уровень 4');await page.locator('#home-levels').click();await page.locator('[data-level="water-014"]').click();
+ const s=await saved(page),board=attempt(s).board,rules=goalFor(s),legal=moves(board,rules);
+ const blocked=board.findIndex((t,i)=>t.length>0&&!goalList(rules).some(g=>g.index===i)&&!legal.some(m=>m.from===i));
+ expect(blocked).toBeGreaterThanOrEqual(0);
+ await tap(page,blocked);await expect(page.locator('#status')).toHaveText('Из этой колбы пока некуда перелить');
+ await tap(page,blocked);
+ expect(legal.length).toBeGreaterThan(0);
+ await tap(page,legal[0].from);await expect(page.locator('#status')).toHaveText('');
 });
