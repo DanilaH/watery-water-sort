@@ -22,7 +22,7 @@ function firstColour(board:Board,selected:number|null):Guide{
   const source=selected??levels[campaign[0]].witness[0].from;
   const move=legal.find(m=>m.from===source)??legal[0];
   return selected===null
-   ? {text:'Нажми на цветную колбу, потом на пустую',arrow:move?.from}
+   ? {text:'Нажми на цветную\u00a0колбу, потом на пустую',arrow:move?.from}
    : {text:'Теперь нажми на пустую колбу',arrow:move?.to};
  }
  if(selected===choice.from)return {text:'Нажми на тот же цвет под стрелкой',arrow:choice.to};
@@ -64,6 +64,23 @@ export function fieldGuide(s:Save,selected:number|null,previous?:number|null):Gu
  return {text:''};
 }
 
+function exposedMatch(board:Board,m:Move){
+ const colour=board[m.from][board[m.from].length-m.amount-1];
+ if(colour!==undefined&&colour!==m.color&&board.some((tube,i)=>i!==m.from&&i!==m.to&&tube[tube.length-1]===colour)){
+  return colourNames[colour];
+ }
+}
+
+/** After a recovery the player still chooses both tubes. Keep the second
+ * pointer as quiet as the first puzzle, without preselecting a source. */
+export function recoveryGuide(s:Save,m:Move,selected:number|null):Guide|undefined{
+ if(levelFor(s).hidden)return;
+ if(selected===m.from)return {text:'Теперь нажми на колбу со стрелкой',arrow:m.to};
+ if(selected!==null)return;
+ const exposed=exposedMatch(attempt(s).board,m);
+ return {text:exposed?`Открой ${exposed} слой`:'Выбери колбу под стрелкой',arrow:m.from};
+}
+
 /** Explain only the verified move. Never read below a covered layer or reveal
  * a hidden colour, even when that move follows a rollback. */
 export function hintGuidance(s:Save,m:Move,recovered:boolean){
@@ -73,10 +90,8 @@ export function hintGuidance(s:Save,m:Move,recovered:boolean){
  if(goalAt(rules,m.to))return 'Перелей в большую колбу со стрелкой';
  if(isMini(rules,m.to))return 'Перелей в маленькую колбу со стрелкой';
  if(m.amount===2&&!board[m.to].length)return 'Перелей по стрелке, чтобы освободить два места';
- const exposed=board[m.from][board[m.from].length-m.amount-1];
- if(exposed!==undefined&&exposed!==m.color&&board.some((tube,i)=>i!==m.from&&i!==m.to&&tube[tube.length-1]===exposed)){
-  return `Перелей по стрелке, чтобы открыть ${colourNames[exposed]} слой`;
- }
+ const exposed=exposedMatch(board,m);
+ if(exposed)return `Перелей по стрелке, чтобы открыть ${exposed} слой`;
  if(!board[m.to].length&&board.some((tube,i)=>i!==m.from&&tube[tube.length-1]===m.color)){
   return `Перелей по стрелке. Здесь можно собрать ${colourNames[m.color]}`;
  }

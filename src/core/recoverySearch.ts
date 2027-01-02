@@ -2,11 +2,28 @@ import {lastItem} from '../compat';
 import {extraCount} from './assist';
 import seededRoutes from './goalStartRoutes.json' with {type:'json'};
 import type {RecoveryPlan, RecoverySource} from './recovery';
-import {won, type Move} from './rules';
+import {moves, transition, won, type Board, type Goals, type Move} from './rules';
 import {activeKey, attempt, goalFor, levelFor, levelGoals, replay} from './session';
 import {solve} from './solver';
 
 const same=(a: Move,b: Move)=>a.from===b.from&&a.to===b.to&&a.amount===b.amount&&a.color===b.color;
+
+/** The first move is already offered by recovery. Only extend that help while
+ * the next choice really can lose. Exhausting the worker budget proves nothing. */
+function riskyChoices(board:Board,rules:Goals|undefined,path:Move[],end:number){
+ let count=0;
+ while(count<2&&path[count+1]&&performance.now()<end){
+  ({board,rules}=transition(board,path[count],rules));
+  const trap=moves(board,rules).some(m=>{
+   if(same(m,path[count+1])||performance.now()>=end)return false;
+   const next=transition(board,m,rules);
+   return solve(next.board,128,end-performance.now(),next.rules).status==='UNSOLVABLE';
+  });
+  if(!trap)break;
+  count++;
+ }
+ return count;
+}
 
 /** Worker only. Called for a confirmed dead end. Every answer includes a winning path,
  * even when the search exhausts its budget before reaching the nearest safe position. */
@@ -39,5 +56,10 @@ export function findRecovery(s: RecoverySource,maxMs=700): RecoveryPlan | null {
   }else high=probe-1;
   probe=Math.ceil((safe+high)/2);
  }
- return {key,revision:s.revision,source:JSON.stringify(a),steps:a.history.length-safe,path};
+ const plan:RecoveryPlan={key,revision:s.revision,source:JSON.stringify(a),steps:a.history.length-safe,path};
+ if(!level.hidden&&path.length>1&&performance.now()<end){
+  const restored=replay(level,a.history.slice(0,safe),extraCount(a),a.shuffles);
+  plan.followUps=riskyChoices(restored.board,levelGoals(level,restored.thawed),path,Math.min(end,performance.now()+160));
+ }
+ return plan;
 }

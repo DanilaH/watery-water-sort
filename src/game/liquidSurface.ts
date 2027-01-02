@@ -3,7 +3,8 @@ import {area,surface,type Point} from './geometry';
 export type LiquidBoundary={y:number;amplitude:number};
 export type LiquidColumn={left:number;right:number;poly:Point[]};
 export type LiquidMesh={left:number;right:number;columns:LiquidColumn[];boundaries:LiquidBoundary[]};
-export const waveShape=(u:number)=>Math.sin(u*Math.PI*2)*.55+(u-.5)*.9;
+// A broad lateral tilt, with opposite edges rising and falling in equal measure.
+export const waveShape=(u:number)=>Math.sin(u*Math.PI*2)*.2+(u-.5)*1.6;
 function cut(poly:Point[],distance:(p:Point)=>number):Point[]{
  const out:Point[]=[];
  for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=distance(a),db=distance(b);if(da>=0)out.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);out.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});}}

@@ -12,6 +12,8 @@ export type RecoveryPlan = {
  source: string;
  steps: number;
  path: Move[];
+ /** Consecutive decisions with a proven losing alternative after the free hint. */
+ followUps?: number;
 };
 
 /** A single transaction, equivalent to Undo for each pour. No inventory or record rollback. */

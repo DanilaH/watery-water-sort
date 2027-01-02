@@ -6,7 +6,7 @@ import {drawIce} from './Ice';
 import {VictoryOverlay} from './VictoryOverlay';
 import {GlassMaterial} from './GlassMaterial';
 import {liquidMesh,liquidContour,boundaryY,cutBoundary} from './liquidSurface';
-import {stepLiquid,smooth,streamEnvelope,completionCork,FILL_BEATS,type LiquidMotion} from './liquid';
+import {stepLiquid,stepLift,rejectOffset,REJECT_MS,smooth,streamEnvelope,completionCork,FILL_BEATS,type LiquidMotion} from './liquid';
 import { type Board, type Move, type Goals, goalAt, goalList, miniIndex, isMini, iceIndex, isFrozen, capacityAt, sealedTube, moveFor } from '../core/rules';
 import { area, clip, layout, goalLayout, miniLayout, surface, planPour, pourPose, vesselPolygon, LIQUID_FILL, pourTransfer, pourTiming, pourFrame, type PourPlan, type Point } from './geometry';
 // Clean candy hues: amber/yellow-green and cyan/royal blue stay separate at small sizes.
@@ -128,6 +128,12 @@ export class WaterScene extends Phaser.Scene {
     for(const index of [source,this.queuedMove?.to??null]){
       if(index!==null&&poses[index]&&Math.hypot(x-poses[index].x,y-(poses[index].y-15))<=14)return index;
     }
+    // On a short two-row field, the lifted rim can cross the adjacent slot's
+    // hit padding. Keep that visible part tappable without moving either slot.
+    if(this.selected!==null&&!this.busyTube(this.selected)){
+      const rim=this.hitPolygons.get(this.selected),slot=poses[this.selected];
+      if(rim&&slot&&y<slot.y&&y>=rim[0].y-2&&x>=rim[0].x&&x<=rim[1].x)return this.selected;
+    }
     const slot=poses.findIndex(r=>Math.abs(x-r.x)<r.hitW/2&&Math.abs(y-(r.hitY??r.y+r.h/2))<r.hitH/2);
     if(slot>=0)return slot;
     for(const [index,poly]of [...this.hitPolygons].reverse()){
@@ -173,7 +179,15 @@ export class WaterScene extends Phaser.Scene {
   skip(){this.flight=undefined;this.startedSound=false;this.previousSignature='';}
   resetEffects(){this.arrangeFrom=undefined;this.reveals.clear();this.iceHeld=null;this.iceRelease=undefined;this.glass?.reset();this.crystalBase?.setVisible(false);this.crystalShards.forEach(s=>s.setVisible(false));this.secondCrystalBase?.setVisible(false);this.secondCrystalShards.forEach(s=>s.setVisible(false));this.overlay.clear();this.popped.clear();this.lastSelected=null;this.skip();this.tubes.clear();this.hitPolygons.clear();this.corkOpen.clear();for(const l of this.queueLabels)l.setVisible(false);this.bursts=[];this.particles=[];this.settles.clear();this.impulses.clear();this.liquid.clear();this.bodyMotion.clear();this.pulses.clear();this.selectionY.clear();this.selectionV.clear();this.entrance=0;this.ink?.clear();this.flyingInk?.clear();this.fx?.clear();for(const l of this.floatLabels){this.tweens.killTweensOf(l);l.destroy();}this.floatLabels=[];}
   reject(i:number){this.pulses.set(i,performance.now());}
-  land(i:number,amount=1){this.settles.set(i,performance.now());this.impulses.set(i,.55+amount*.16);if(!this.reduced){const s=this.liquid.get(i)??{x:0,v:0};s.v=Math.min(120,s.v+(34+amount*14)*(!!goalAt(this.goal,i)?1.18:1));this.liquid.set(i,s);}}
+  land(i:number,amount=1,returnSide=0){
+    this.settles.set(i,performance.now());this.impulses.set(i,.55+amount*.16);
+    if(this.reduced||!this.board[i]?.length)return;
+    const s=this.liquid.get(i)??{x:0,v:0};
+    // The remaining water travels towards the leading wall when the bottle
+    // stops. Change velocity, preserving the current shape even in a chain.
+    const impulse=returnSide?returnSide*88:(34+amount*14)*(goalAt(this.goal,i)?1.18:1);
+    s.v=Math.max(-120,Math.min(120,s.v+impulse));this.liquid.set(i,s);
+  }
   celebrate(index:number,final=false){
     const r=this.positions()[index];if(!r)return;
     const color=COLORS[this.board[index]?.[0]??0],now=performance.now();this.corkOpen.set(index,0);
@@ -244,10 +258,10 @@ export class WaterScene extends Phaser.Scene {
   private tube(r:Pose,layers:Layer[],angle:number,selected:boolean,target:boolean,index:number,now:number){
     const g=this.ink,w=r.w*.5,h=r.h,capacity=capacityAt(this.goal,index),isGoal=!!goalAt(this.goal,index);
     const settle=this.settles.get(index),age=settle===undefined?10000:now-settle;
-    const landing=age<400?Math.sin(age/30)*Math.exp(-age/90):0;
+    const landing=!this.reduced&&age<400?Math.sin(age/30)*Math.exp(-age/90):0;
     const contact=landing*.7;
     const pulse=this.pulses.get(index),rejectAge=pulse===undefined?10000:now-pulse;
-    const shake=rejectAge<200?Math.sin(rejectAge/13)*4*Math.exp(-rejectAge/85):0;
+    const shake=rejectOffset(rejectAge,r.w,this.reduced||this.busyTube(index));
     const c=Math.cos(angle),s=Math.sin(angle),stretch=1+(isGoal?.04:.027)*Math.tanh((this.bodyMotion.get(index)?.x??0)/1.5);
     // Reciprocal scaling preserves the silhouette area and anchors its bottom.
     const transform=(x:number,y:number)=>{x*=stretch;y=h+(y-h)/stretch;return {x:r.x+shake+x*c-y*s,y:r.y+x*s+y*c};};
@@ -256,6 +270,18 @@ export class WaterScene extends Phaser.Scene {
     // A soft elliptical contact shadow anchors the bottle while the lifted one floats.
     const resting=this.positions()[index];const shadowY=resting.y+resting.h+9;const lift=Math.min(1,Math.abs(r.y-resting.y)/50);for(let n=3;n>=1;n--){g.fillStyle(this.light?0x6782a6:0x030c0a,.055*(1-lift*.8));g.fillEllipse(resting.x,shadowY,r.w*(1+n*.20)*(1-lift*.25)*(1+contact*.05),4+n*2);}
     if(selected||target){const glow=selected?0xb9e3ff:0x68d9e9;for(let n=3;n>=1;n--){g.lineStyle(n*5,glow,.025);g.strokePoints(poly,true);}g.fillStyle(glow,.12*(1-lift));g.fillEllipse(resting.x,shadowY,r.w*1.25,12);}
+    let glassTint=0xffffff;
+    if(this.flight?.from!==index&&(selected||rejectAge<REJECT_MS)){
+      const rejected=rejectAge<REJECT_MS;
+      const accent=rejected?(this.light?0xc03531:0xff8a72):(this.light?0x067ca5:0x69e6ff);
+      const flash=this.reduced?0:1-smooth(age/180);
+      const strength=rejected?1-smooth((rejectAge-110)/100):.64+.34*flash;
+      glassTint=blend(0xffffff,accent,strength*(rejected?.88:.70));
+      g.lineStyle(rejected?4:2.5+flash,accent,strength);
+      g.strokePoints(poly,true);
+      g.fillStyle(accent,strength*.23);
+      g.fillEllipse(resting.x,shadowY,r.w*1.33,10);
+    }
     this.polygon(poly,this.light?0x8bbbe4:0xb8e4ff,this.light?.13:.045);
     if(isGoal){
       const colour=COLORS[goalAt(this.goal,index)!.color];
@@ -292,7 +318,7 @@ export class WaterScene extends Phaser.Scene {
         const cap=clip(poly,high+3,true);const left=cap.length?Math.min(...cap.map(p=>p.x)):r.x-w,right=cap.length?Math.max(...cap.map(p=>p.x)):r.x+w;
         if(Math.abs(wave)<.5){g.fillStyle(blend(base,0xffffff,.075),.94*(1-smooth(Math.abs(wave)/.5)));g.fillEllipse((left+right)/2,high+.7,(right-left)-1,Math.max(3,r.w*.105));}
         g.lineStyle(1.2,0xffffff,n===layers.length-1?.18:.08);g.beginPath();for(let k=0;k<=14;k++){const x=left+(right-left)*k/14,y=boundaryY(frameBounds,boundaries[n+1],x);if(k===0)g.moveTo(x,y);else g.lineTo(x,y);}g.strokePath();
-        if(n===layers.length-1&&(receiving||age<280)){const p=(receiving?flowAge%140:age)/280;g.lineStyle(1.2,0xffffff,.55*(1-p));g.strokeEllipse(r.x,high+2,r.w*.8*p,4+3*p);}
+        if(!this.reduced&&(receiving||age<280)){const p=(receiving?flowAge%140:age)/280;g.lineStyle(1.2,0xffffff,.55*(1-p));g.strokeEllipse(r.x,high+2,r.w*.8*p,4+3*p);}
       }
       if((layer.reveal??1)<1&&layer.amount>.35&&Math.abs(angle)<.1){const p=layer.reveal??1,c=blend(0xe6f3ff,base,p);this.textMark({x:r.x,y:(low+high)/2,text:'?',size:Math.floor(Math.max(10,Math.min(19,(low-high)*.68,r.w*.47)))},'#'+c.toString(16).padStart(6,'0'));}
       if((layer.reveal??1)===1&&this.symbols&&layer.amount>.35&&Math.abs(angle)<.1){const fontSize=Math.floor(Math.max(8,Math.min(14,(low-high)*.62,r.w*.38)));this.symbol({x:r.x,y:(low+high)/2,text:SIGNS[layer.color],size:fontSize});}
@@ -309,7 +335,7 @@ export class WaterScene extends Phaser.Scene {
       }
     }
     const material=this.glass?.enabled;
-    if(material){const top=transform(0,0);this.glass!.vessel(index,{...top,width:r.w,height:h,angle,stretch,flying:this.flight?.from===index});}
+    if(material){const top=transform(0,0);this.glass!.vessel(index,{...top,width:r.w,height:h,angle,stretch,flying:this.flight?.from===index},glassTint);}
     else {
     // Legacy glass remains for the giant goal and Canvas renderer.
     g.lineStyle(4,this.light?0x496f9b:0x9bc8ee,this.light?.25:.14);g.strokePoints(poly,true);
@@ -330,7 +356,8 @@ export class WaterScene extends Phaser.Scene {
       // Cork arrives after the liquid seals; the receiver need not wait for the source.
       const final=burst?.final===true;
       const cork=completionCork(elapsed),drop=final||this.reduced?0:cork.drop;
-      const rim=transform(0,0),cw=r.w*(material?.96:.88)*stretch,ch=material?cw*164/290:Math.max(10,r.w*.27),cx=rim.x+opening*10,cy=rim.y-ch*.72+drop*Math.min(1,Math.max(0,rim.y-ch*.72-4)/28)-opening*23;
+      const squash=1+(final||this.reduced?0:cork.compression),width=r.w*(material?.96:.88)*stretch;
+      const rim=transform(0,0),cw=width*squash,ch=(material?width*164/290:Math.max(10,r.w*.27))/squash,cx=rim.x+opening*10,cy=rim.y-ch*.72+drop*Math.min(1,Math.max(0,rim.y-ch*.72-4)/28)-opening*23;
       const opacity=(1-opening)*(final||this.reduced?1:cork.opacity);
       g.fillStyle(0x081425,.30*opacity);g.fillEllipse(cx,rim.y+2,r.w*.92*stretch,5);
       if(material)this.glass!.cork(index,cx,cy,cw,ch,opacity);
@@ -361,9 +388,11 @@ export class WaterScene extends Phaser.Scene {
     }
     for(const [i,body]of this.bodyMotion){stepLiquid(body,dt);if(Math.abs(body.x)+Math.abs(body.v)*.04<.008)this.bodyMotion.delete(i);}
     for(const [id,start] of this.reveals)if(now>=start+(this.reduced?0:280)){this.reveals.delete(id);this.previousSignature='';}
+    // Draw one clean frame after the pulse, even on an otherwise static board.
+    for(const [i,start]of this.pulses)if(now-start>=REJECT_MS){this.pulses.delete(i);this.previousSignature='';}
     const signature=JSON.stringify([this.knowledge,this.board,this.goal,this.iceHeld,this.iceRelease?.start??0,this.lockedExtra,this.selected,this.hintMove,this.coachTube,this.queuedMove,this.symbols,this.light,this.viewWidth,this.viewHeight,now-this.entrance>=260]);
     const settling=[...this.selectionY].some(([i,y])=>Math.abs(y-((this.selected===i||this.hintMove?.from===i)&&!this.busyTube(i)?-17:0))>.1);
-    const activeSettle=this.liquid.size>0||this.bodyMotion.size>0||[...this.settles.values()].some(t=>now-t<650),shaking=[...this.pulses.values()].some(t=>now-t<220);
+    const activeSettle=this.liquid.size>0||this.bodyMotion.size>0||[...this.settles.values()].some(t=>now-t<650),shaking=this.pulses.size>0;
     const corkAnimating=[...this.corkOpen.values()].some(v=>v>0&&v<1);
     // Keep rendering through reflow, including its terminal frame before sleeping.
     if(!this.arrangeFrom&&!this.reveals.size&&!this.iceRelease&&!this.flight&&!corkAnimating&&!settling&&!shaking&&!activeSettle&&!this.bursts.length&&!this.particles.length&&now-this.entrance>260&&signature===this.previousSignature)return;
@@ -378,7 +407,13 @@ export class WaterScene extends Phaser.Scene {
       const r={...poses[i]},chosen=(this.selected===i||this.hintMove?.from===i)&&!goalAt(this.goal,i);
       const projected=this.pending.projected;
       const target=this.hintMove?.to===i||this.selected!==null&&!!moveFor(projected?.board??this.board,this.selected,i,projected?.rules??this.goal);
-      const aim=chosen&&!this.busyTube(i)?-17:0,prev=this.selectionY.get(i)??0;let velocity=this.selectionV.get(i)??0;velocity+=((aim-prev)*520-velocity*28)*dt;let offset=prev+velocity*dt;if(Math.abs(offset-aim)<.04&&Math.abs(velocity)<.2){offset=aim;velocity=0;}this.selectionY.set(i,offset);this.selectionV.set(i,velocity);r.y+=offset;
+      const aim=chosen&&!this.busyTube(i)?-17:0;
+      const lift={x:this.selectionY.get(i)??0,v:this.selectionV.get(i)??0};
+      if(lift.x!==aim||lift.v){
+        stepLift(lift,dt,aim,this.reduced);
+        this.selectionY.set(i,lift.x);this.selectionV.set(i,lift.v);
+      }
+      r.y+=lift.x;
       r.y+=this.arrival(i,now);
       let ls=this.layers(f?f.before[i]:this.board[i],f?f.ids?.[i]:this.knowledge?.ids[i],now);
       if(f&&i===f.to){const last=lastItem(ls);if(last?.color===f.color)last.amount+=f.amount*transfer;else ls.push({color:f.color,amount:f.amount*transfer});if(t<.73)this.impulses.set(i,.6+f.amount*.15);}
@@ -420,7 +455,7 @@ export class WaterScene extends Phaser.Scene {
         const lip={x:end.x+end.tipX*Math.cos(end.angle),y:end.y+end.tipX*Math.sin(end.angle)},endY=dest.y+surface(vesselPolygon(dest.w,dest.h),(f.before[f.to].length+f.amount)*LIQUID_FILL/capacityAt(this.goal,f.to));
         this.fx.fillStyle(blend(COLORS[f.color],0xffffff,.15),drop);this.fx.fillEllipse(Phaser.Math.Linear(lip.x,dest.x,q),Phaser.Math.Linear(lip.y,endY,q*q),2.5,4*(1-q)+2);
       }
-      if(t>=1){this.flight=undefined;this.land(f.from);this.onComplete();}
+      if(t>=1){this.flight=undefined;this.land(f.from,1,Math.sign(dest.x-origin.x)||f.plan.dir);this.onComplete();}
     }
     // Gold markers belong to the first pending pair. The next selection is still interactive.
     const pendingSource=this.queuedMove?.from??(this.flight?this.selected:null);

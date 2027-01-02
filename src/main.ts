@@ -5,7 +5,7 @@ import {cloneData, lastItem, newId, replaceChildren} from './compat';
 import {reconcileReceipt} from './core/receipt';
 import {playerDidMove} from './core/session';
 import {AccessibleField,colourNames} from './game/AccessibleField';
-import {fieldGuide,hintGuidance} from './game/fieldGuide';
+import {fieldGuide,hintGuidance,recoveryGuide} from './game/fieldGuide';
 import {reflectExploration} from './platform/exploration';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
@@ -54,6 +54,7 @@ window.waterStartup?.loading();
 const touch=new TouchFeedback();
 const ads=new Ads(document.getElementById('banner-slot')!);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let guideEntrance:Animation|undefined;
 const ambient=mountAmbient();
 const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const dialog=$<HTMLDialogElement>('dialog'),content=$('dialog-content'),audio=new Sound(),store=new SaveStore(()=>localStorage);
@@ -89,7 +90,7 @@ let stallWorker:Worker|undefined,stallTimer:number|undefined,checkingPosition:st
 let signaledStall:string|undefined;
 let resumedAwaitingMove=false;
 let hintRevision=-1;
-let hintSource:'free'|'repeat'|'spent'|'recovery'|undefined;
+let hintSource:'free'|'repeat'|'spent'|'recovery'|'recovery_follow'|undefined;
 const stallKey=()=>activeKey(state)+':'+positionKey(attempt(state).board,goalFor(state));
 function cancelStall(){stallWorker?.terminate();stallWorker=undefined;checkingPosition=undefined;clearTimeout(stallTimer);}
 function checkPosition(){
@@ -135,7 +136,14 @@ function message(note:string|ReturnType<typeof fieldGuide>,important=false){
  const text=typeof note==='string'?note:note.text;
  const value=important?text:recoveryNotice||text;
  scene.coachTube=typeof note==='string'||atHome||blockers.size||scene.busy||scene.hintMove||value!==text?null:note.arrow??null;
- if($('status').textContent!==value)$('status').textContent=value;
+ const status=$('status');
+ if(status.textContent!==value){
+  guideEntrance?.cancel();
+  status.textContent=value;
+  if(value&&!important&&!scene.busy&&!atHome&&!blockers.size&&!reduced.matches&&!status.parentElement?.classList.contains('is-stuck')){
+   guideEntrance=status.animate([{opacity:.65,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:155,easing:'ease-out'});
+  }
+ }
  $('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');
 }
 function guidance(previous?:number|null){
@@ -143,7 +151,12 @@ function guidance(previous?:number|null){
  if(pending.full)return 'Два хода выбраны · фон — отмена';
  if(pending.count)return scene.selected===null?'Следующий ход выбран · фон — отмена':'Следующий ход: выбери цель';
  const dead=stuck();if(dead)return dead;
- if(scene.hintMove)return hintGuidance(state,scene.hintMove,hintSource==='recovery');
+ if(scene.hintMove)return hintGuidance(state,scene.hintMove,hintSource==='recovery'||hintSource==='recovery_follow');
+ const follow=!scene.busy&&hintRoute.guide(attempt(state).board,goalFor(state));
+ if(follow){
+  const guide=recoveryGuide(state,follow,scene.selected);
+  if(guide)return guide;
+ }
  if(scene.selected!==null)return scene.busy?'Следующий ход: выбери цель':fieldGuide(state,scene.selected,previous);
  if(stageNumber(state.current)===3&&playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id))return 'Любой ход можно отменить';
  if(state.current===34&&attempt(state).history.length===0&&!state.completed.includes(levels[34].id)&&hasUnknown(knowledgeFor(state)))return 'Открой цвета · отмена их не спрячет';
@@ -156,7 +169,11 @@ function guidance(previous?:number|null){
 function cancelSearch(){clearTimeout(searchTimer);worker?.terminate();worker=undefined;requestId++;searching=false;}
 function clearSelection(){hintSource=undefined;scene.selected=null;scene.hintMove=null;}
 function clearIntent(){pending.clear();clearSelection();}
-function interrupt(){cancelRecovery?.();cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
+function stopRecoveryGuide(){
+ if(hintRoute.guide(attempt(state).board,goalFor(state),true))fieldAccess.announce('');
+ hintRoute.stopGuide();
+}
+function interrupt(){cancelRecovery?.();stopRecoveryGuide();cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
 let rendered=false;
 function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!rendered)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
 // Asset completion can run outside the frame loop. Let Phaser draw the scene
@@ -189,7 +206,7 @@ function paint(){
  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content=theme.color;
  scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(totalStars(state),pendingStars?.before);
  $('coins').textContent=$('home-coins').textContent=String(state.wallet!.coins);
- const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2,ownedAdvice=hasHintCredit(state);
+ const dead=!!stuck(),freeAdvice=levelFor(state).colors<=2||!!hintRoute.guide(a.board,goalFor(state)),ownedAdvice=hasHintCredit(state);
  paintBoost('hint',state.wallet!.hints,{hidden:dead||freeAdvice||ownedAdvice,price:!dead&&!freeAdvice&&!ownedAdvice,label:dead?'Помощь в тупике':freeAdvice?'Подсказать ход · бесплатно':ownedAdvice?'Повторить подсказку бесплатно':undefined});
  $<HTMLButtonElement>('wallet').disabled=$<HTMLButtonElement>('home-wallet').disabled=rewardBusy||interstitialBusy;
  const adsAllowed=!document.hidden&&![...blockers].some(b=>b!=='home'&&b!=='dialog');
@@ -329,11 +346,13 @@ function accept(m:Move,acknowledged=false){
  cancelSearch();const before=attempt(state).board,beforeStars=totalStars(state),beforeRules=goalFor(state),beforeKnowledge=knowledgeFor(state);const first=!state.completed.includes(levelFor(state).id),next=moved(state,m);
  if(won(attempt(next).board,goalFor(next))&&!next.completed.includes(levels[next.current].id))next.completed.push(levels[next.current].id);
  const beforeCoins=state.wallet!.coins;
- const followed=scene.hintMove?.from===m.from&&scene.hintMove.to===m.to;
+ const tip=hintRoute.guide(before,beforeRules);
+ const followedTip=!acknowledged&&tip?.from===m.from&&tip.to===m.to;
+ const followed=followedTip||scene.hintMove?.from===m.from&&scene.hintMove.to===m.to;
  const firstMove=!playerDidMove(attempt(state)),firstColor=!!attempt(next).madeColor&&!attempt(state).madeColor;
- if(!commit(next)){clearIntent();fieldAccess.selection(null);return;}
+ if(!commit(next)){stopRecoveryGuide();clearIntent();fieldAccess.selection(null);paint();return;}
  analytics.boot('move');
- if(followed){hintRevision=state.revision;track('hint_applied',{reason:hintSource});}
+ if(followed){hintRevision=state.revision;track('hint_applied',{reason:followedTip?'recovery_follow':hintSource});}
  if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move',{reason:followed?'hint':'manual'});
  resumedAwaitingMove=false;
  fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
@@ -352,8 +371,14 @@ scene.onTap=(i)=>{
  if(locked||blockers.size||mixActive||scene.arranging||won(attempt(state).board,goalFor(state)))return;
  if(i!==null){analytics.boot('tap');recoveryNotice='';}
  if(searching){cancelSearch();paint();checkPosition();}audio.prime();
- if(i===null){if(scene.selected!==null||pending.count)haptic();clearIntent();message(guidance());return;}
  const current={board:attempt(state).board,rules:goalFor(state)};
+ const tip=hintRoute.guide(current.board,current.rules,true);
+ // Give the player the board back immediately on a different choice, background
+ // tap or early input. Never label an already queued move as following a tip.
+ if(tip&&(scene.busy||i!==(scene.selected===null?tip.from:tip.to))){
+  stopRecoveryGuide();paint();
+ }
+ if(i===null){if(scene.selected!==null||pending.count)haptic();clearIntent();message(guidance());return;}
  const {board,rules}=pending.projected??current;
  if(i>=board.length)return;
  // No speculative input beyond victory, a full queue or a concealed reveal.
@@ -405,7 +430,10 @@ scene.onComplete=()=>{
   return;
  }
  if(!newColor){audio.land();haptic('land');}
- paint();message(guidance());drainQueue();
+ paint();message(guidance());
+ const tip=hintRoute.guide(board,goalFor(state));
+ if(tip&&!pending.count)fieldAccess.announce(`Перелей из колбы ${tip.from+1} в колбу ${tip.to+1}.`);
+ drainQueue();
 };
 function undo(){
  pendingNext=undefined;
@@ -468,13 +496,14 @@ function pointAtHint(m:Move,source:NonNullable<typeof hintSource>){
 function showVerifiedHint(){
  const m=hintRoute.get(attempt(state).board,goalFor(state));
  if(!m)return false;
- const free=levelFor(state).colors<=2,owned=hasHintCredit(state);
+ const follow=!!hintRoute.guide(attempt(state).board,goalFor(state));
+ const free=follow||levelFor(state).colors<=2,owned=hasHintCredit(state);
  const next=ownHint(state,adviceKey(state),m,free);
  if(!next){track('hint_result',{status:'NO_STOCK'});hintShop();return true;}
  const spent=state.wallet!.hints-next.wallet!.hints;
  if(next!==state&&!commit(next)){track('hint_result',{status:'SAVE_ERROR'});return true;}
  if(spent)track('hint_spent',{amount:spent,balance:state.wallet!.coins,hints:state.wallet!.hints});
- const reason=free?'free':owned?'repeat':'spent';
+ const reason=follow?'recovery_follow':free?'free':owned?'repeat':'spent';
  paint();track('hint_result',{status:'FOUND',reason});
  pointAtHint(m,reason);return true;
 }
@@ -601,7 +630,7 @@ function restorePosition(plan:RecoveryPlan){
   if(!locked){close();message('Не удалось сохранить. Ходы на месте.',true);}
   return;
  }
- deadRevision=null;hintRoute.set(attempt(state).board,goalFor(state),plan.path);
+ deadRevision=null;hintRoute.set(attempt(state).board,goalFor(state),plan.path,levelFor(state).hidden?0:plan.followUps);
  activateGame('assist');audio.undo();pointAtHint(plan.path[0],'recovery');
  track('recovery_result',{status:'RESTORED',amount:plan.steps});
 }
@@ -723,7 +752,7 @@ function resetFieldView(){
  interrupt();paint();
  if(interrupted&&!atHome&&!blockers.size&&!locked)message(guidance());
 }
-reduced.addEventListener('change',()=>{fieldTransition?.cancel();resetFieldView();});
+reduced.addEventListener('change',()=>{fieldTransition?.cancel();guideEntrance?.cancel();resetFieldView();});
 document.addEventListener('click',event=>{
  const button=event.target instanceof Element?event.target.closest('button'):null;
  if(!button||button.disabled)return;
@@ -747,8 +776,16 @@ dialog.addEventListener('cancel',e=>{e.preventDefault();dismissPanel();});
 document.addEventListener('visibilitychange',()=>{block('hidden',document.hidden);if(!document.hidden)message(guidance());});
 window.addEventListener('pagehide',()=>block('page',true));window.addEventListener('pageshow',()=>block('page',false));
 function syncField(){if(!game)return;const width=$('board').clientWidth,visible=$('board').clientHeight,reserve=document.body.classList.contains('finished')?0:innerHeight<=430?76:114,height=fieldHeight(width,Math.max(1,visible-reserve),scene.slots,goalList(scene.goal).length),key=`${width}x${height}`;
- $('board').style.setProperty('--field-height',height+'px');$('board').classList.toggle('scroll-field',height>visible+1);if(key===previousSize)return;previousSize=key;
- scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
+ $('board').style.setProperty('--field-height',height+'px');$('board').classList.toggle('scroll-field',height>visible+1);
+ if(key!==previousSize){
+  previousSize=key;
+  scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
+ }
+ // Position text in the free space under the lowest *touch target*. Never
+ // resize the canvas on a change of copy, even when the message wraps.
+ const last=scene.positions().reduce((edge,t)=>Math.max(edge,(t.hitY??(t.y+t.h/2))+t.hitH/2),0);
+ const lift=Math.max(6,Math.round((visible-last-76)*.72));
+ $('feedback').style.setProperty('--guide-bottom',lift+'px');
 }
 let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;resetFieldView();}else paint();});observer.observe($('board'));
 function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground',{transition_id:pendingNext.id});block('native',!isActive);if(isActive){message(guidance());ads.prepare();void recoverRewards();}}

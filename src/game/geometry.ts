@@ -27,6 +27,13 @@ export function layout(width:number,height:number,count:number,touchGap?:number)
     const score=Math.sqrt(w*h)*(1+.17*Math.max(0,3-rows));
     if(score>best.score)best={cols,rows,pitchX,pitchY,w,h,score};
   }
+  // Scale a sparse row only after choosing its layout. Keep the other rows,
+  // receiver columns, pour clearance and the centre of every cell unchanged.
+  if(best.rows===1&&count<=5&&touchGap===undefined){
+    const clearance=height<320?16:height<420?24:32;
+    best.h=Math.max(best.h,Math.min(276,best.pitchY-clearance,best.pitchX*3.1,width-26));
+    best.w=Math.max(best.w,Math.min(68,best.pitchX*.68,best.h*.34));
+  }
   return Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/best.cols),inRow=Math.min(best.cols,count-row*best.cols);
     return {x:width/2+(i%best.cols-(inRow-1)/2)*best.pitchX,

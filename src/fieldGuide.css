@@ -1,5 +1,20 @@
 /* Give the action a separate touch target without pushing the board around. */
+#notice { bottom:var(--guide-bottom,12px) }
 #notice #status { text-wrap:balance }
+body:not(.finished) #app #notice #status:not(:empty) {
+ font-size:15px;
+ line-height:1.28;
+ font-weight:550;
+ padding:9px 14px;
+ border-color:#91acc263;
+ background:#11213a;
+}
+body.light:not(.finished) #app #notice:not(.is-stuck) #status:not(:empty) {
+ color:#142e4a;
+ background:#f7fbff;
+ border-color:#5d7da66b;
+ box-shadow:0 2px 6px #18264420;
+}
 body:not(.finished) #app #notice.is-stuck {
  background:#151f31;
  border:1px solid #ffc96d;
@@ -28,7 +43,10 @@ body:not(.finished) #app #notice.is-stuck #status:not(:empty) {
 }
 #notice.is-stuck #notice-help:active { background:#f8bd3b }
 @media (max-width:350px),(max-height:500px) {
- #notice { bottom:6px; max-width:100% }
- body:not(.finished) #app #notice #status:not(:empty) { padding:6px 9px; font-size:12px; line-height:1.25 }
+ #notice { max-width:100% }
+ body:not(.finished) #app #notice #status:not(:empty) { padding:6px 9px; font-size:14px; line-height:1.25 }
  #notice.is-stuck #notice-help:not([hidden]) { padding:4px 7px }
+}
+@media (max-height:430px) {
+ body:not(.finished) #app #notice #status:not(:empty) { font-size:13px; padding:5px 8px }
 }

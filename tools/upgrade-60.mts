@@ -117,11 +117,11 @@ if(mode==='web'){
    assert.deepEqual(await saved(),checkpoint,'0.60 did not persist the last move before the upgrade');
    console.log('Cold 0.60 state verified, revision',checkpoint.revision);
    await stop();adb('install','-r',newPath);
-   const candidate=meta();assert(/versionCode=63\b/.test(candidate));
+   const candidate=meta();assert(/versionCode=64\b/.test(candidate));
    assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));
    await launch();
   },async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:63,sameInstall:true,baselineColdReload:true,...result},null,2));
+  await writeFile(evidence,JSON.stringify({mode,package:pkg,from:60,to:64,sameInstall:true,baselineColdReload:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}

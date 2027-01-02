@@ -1,0 +1,117 @@
+/* Quiet controls keep the stronger gloss for the action that advances play. */
+body{
+ --tool-top:#2f527f; --tool-base:#203b65; --tool-edge:#789bc866;
+ --stock-fill:#142a4a; --stock-edge:#7093be; --stock-text:#eff7ff;
+ --tool-shadow:#0003; --soft-action:#92b8e014;
+}
+body[data-theme=plum]{
+ --tool-top:#30616a; --tool-base:#21444e; --tool-edge:#7ebdb966;
+ --stock-fill:#14303b; --stock-edge:#659c9c;
+}
+body[data-theme=graphite]{
+ --tool-top:#495768; --tool-base:#334253; --tool-edge:#a7bac766;
+ --stock-fill:#1d2d3f; --stock-edge:#889aaa;
+}
+body[data-theme=ice]{
+ --tool-top:#fff; --tool-base:#dceafb; --tool-edge:#7396bd;
+ --stock-fill:#345880; --stock-edge:#f4faff; --tool-shadow:#30558033;
+ --soft-action:#4884bd0e;
+}
+body #app #settings::before,
+body #app .boosters .gel-button::before{
+ top:0;bottom:0;left:0;right:0;border:1px solid var(--tool-edge);border-image:none;
+ border-radius:18px;background:linear-gradient(165deg,var(--tool-top),var(--tool-base));
+ box-shadow:inset 0 1px 0 #ffffff17,0 2px 2px var(--tool-shadow);filter:none;
+}
+body #app #settings::before{border-radius:16px}
+body #app #settings:active::before,
+body #app .boosters .gel-button:active:not(:disabled)::before{filter:brightness(1.16)}
+body #app .boosters .gel-button.rescue-highlight::before{border-color:#deb567}
+body #app .boosters .gel-button svg{filter:none}
+body #app .boosters .boost-count:not(.is-price){
+ right:-4px;bottom:-2px;min-width:23px;height:23px;padding:0 5px;
+ color:var(--stock-text);background:var(--stock-fill);border:1.5px solid var(--stock-edge);
+ text-shadow:none;box-shadow:none;font:650 13px/20px Rubik,sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+@media(max-height:430px){
+ body #app .boosters .gel-button::before{border-radius:14px}
+ body #app .boosters .boost-count:not(.is-price){height:20px;min-width:20px;padding:0 4px;font-size:12px;line-height:17px}
+}
+
+/* The row is already reserved in play48. All reward elements stay inside it,
+   including the coin source, and the Next hit area never moves. */
+body.finished #app #feedback{
+ display:grid;grid-template-columns:minmax(0,1fr) 39%;gap:10px;
+ padding:6px 16px 6px 10px;align-items:center;text-align:center;max-width:510px;
+}
+body.finished #feedback::before{
+ content:'';position:absolute;left:0;right:0;top:4px;bottom:4px;z-index:-1;
+ border-radius:24px;border:1px solid var(--tool-edge);
+ background:linear-gradient(145deg,var(--sheet-top),var(--sheet-base));
+ box-shadow:inset 0 1px 0 #fff1,0 3px 10px var(--tool-shadow);
+}
+body.finished #feedback .result-heading{
+ flex-flow:column nowrap;align-items:center;justify-content:center;gap:0;
+}
+body.finished #feedback #finish-title{
+ font-size:24px;line-height:1.12;letter-spacing:-.04em;
+ -webkit-text-stroke:0;text-shadow:0 2px 1px var(--tool-shadow);white-space:nowrap;
+}
+.result-awards{display:flex;align-items:center;justify-content:center;margin-top:7px}
+body.finished #feedback #earned-stars{
+ flex-shrink:0;margin:0;gap:2px;font-size:27px;line-height:1;letter-spacing:0;
+}
+#earned-coins[hidden]{display:none}
+#earned-coins{
+ display:inline-flex;align-items:center;flex-shrink:0;margin-left:8px;
+ color:#ffe19a;font:700 15px/1.2 Rubik,sans-serif;font-variant-numeric:tabular-nums;
+}
+#earned-coins .coin-icon{width:18px;height:18px;margin-right:4px;border-width:1px}
+#earned-coins .coin-icon::after{inset:4px 6px}
+body.finished #feedback #next-star-goal{margin:5px 0 0;font-size:11px;line-height:1.2}
+body.finished #feedback #continue.gel-button{min-width:0;min-height:52px;padding:8px 4px;font-size:16px;white-space:nowrap}
+@media(max-width:360px){
+ body.finished #app #feedback{gap:6px;padding:5px 12px 5px 6px}
+ body.finished #feedback #finish-title{font-size:21px}
+ body.finished #feedback #earned-stars{font-size:24px}
+ body.finished #feedback #continue.gel-button{font-size:14px}
+}
+@media(max-width:320px){
+ body.finished #feedback #finish-title{font-size:19px}
+ body.finished #feedback #earned-stars{font-size:21px}
+ body.finished #feedback #continue.gel-button{font-size:13px}
+ #earned-coins{margin-left:5px;font-size:13px}
+}
+@media(max-height:430px){
+ body.finished #app #feedback{padding:3px 12px 3px 6px;gap:6px}
+ body.finished #feedback::before{top:1px;bottom:1px;border-radius:18px}
+ body.finished #feedback #finish-title{font-size:18px}
+ body.finished #feedback #earned-stars{font-size:20px}
+ body.finished #feedback .result-awards{margin-top:4px}
+ body.finished #feedback #next-star-goal{margin-top:2px;font-size:10px}
+ body.finished #feedback #continue.gel-button{min-height:48px;font-size:14px}
+}
+
+/* Keep stock counts, prices and accessible actions intact. */
+body #dialog.rescue-dialog .dialog-header .dialog-close::before,
+body #dialog.rescue-dialog .dialog-actions button:not(.primary)::before{display:none}
+body #dialog.rescue-dialog .dialog-header .dialog-close{
+ color:var(--sheet-muted);background:transparent;text-shadow:none;
+}
+body #dialog.rescue-dialog .dialog-actions button:not(.primary){
+ color:var(--sheet-ink);background:var(--soft-action);text-shadow:none;box-shadow:none;
+ border:1px solid var(--tool-edge);border-radius:15px;font:550 14px/1.2 Rubik,sans-serif;
+ min-height:48px;
+}
+body #dialog.rescue-dialog .dialog-actions button:not(.primary):active{background:#95bcec30}
+body #dialog.rescue-dialog .dialog-actions{gap:9px}
+@media(max-height:530px){
+ body #dialog.rescue-dialog .dialog-header{padding:6px 14px 4px;margin-bottom:6px}
+ body #dialog.rescue-dialog .dialog-header h2{font-size:20px}
+ body #dialog.rescue-dialog .dialog-body{padding:0 16px}
+ body #dialog.rescue-dialog .dialog-body p{font-size:13px;line-height:1.3;margin:4px 0 8px}
+ body #dialog.rescue-dialog .dialog-actions{padding:4px 16px 12px;gap:6px}
+ body #dialog.rescue-dialog .dialog-actions button{min-height:48px}
+ body #dialog.rescue-dialog .dialog-actions button+button{margin-top:0}
+}

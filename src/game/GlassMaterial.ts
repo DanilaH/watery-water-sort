@@ -15,7 +15,7 @@ export class GlassMaterial {
     else this.corks.get(index)?.setVisible(false);
   }
   corkVisible(index:number){return this.corks.get(index)?.visible??false;}
-  vessel(index:number,pose:{x:number;y:number;width:number;height:number;angle:number;stretch:number;flying:boolean}){
+  vessel(index:number,pose:{x:number;y:number;width:number;height:number;angle:number;stretch:number;flying:boolean},tint=0xffffff){
     if(!this.enabled)return;
     const scale=pose.width/204,height=pose.height/scale+66,depth=pose.flying?2:1;
     let tube=this.tubes.get(index);
@@ -23,6 +23,8 @@ export class GlassMaterial {
     if(Math.abs(tube.height-height)>.001)tube.setSlices(276,height,1,1,80,170);
     if(tube.depth!==depth){tube.setDepth(depth);this.orderingDirty=true;}
     if(Math.abs(tube.originY-27/height)>.000001)tube.setOrigin(.5,27/height);
+    // A cached, resting vessel always comes back with its neutral material.
+    if(tube.tint!==tint)tube.setTint(tint);
     tube.setPosition(pose.x,pose.y).setScale(scale*pose.stretch,scale/pose.stretch).setRotation(pose.angle).setVisible(true);
   }
   cork(index:number,x:number,y:number,width:number,height:number,opacity:number){

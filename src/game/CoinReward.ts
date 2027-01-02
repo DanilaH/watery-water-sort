@@ -18,15 +18,16 @@ export class CoinReward{
   this.cancel();
   if(delta<=0)return;
   const version=this.version;
-  this.source.textContent=`+${delta}`;
+  // The label belongs to the result. Only the decorative copies fly away.
+  this.source.querySelector('span')!.textContent=`+${delta}`;
+  this.source.setAttribute('aria-label',`Получено монет: ${delta}`);
   this.source.hidden=false;
   const active=()=>version===this.version&&!document.hidden;
-  this.timers.push(setTimeout(()=>{if(version===this.version)this.source.hidden=true;},1700));
 
   const count=Math.min(3,Math.ceil(delta/12));
   const start=240,stagger=95,duration=500;
   const target=this.target.querySelector('.coin-icon')??this.target;
-  const a=this.source.getBoundingClientRect(),b=target.getBoundingClientRect();
+  const a=this.source.querySelector('.coin-icon')!.getBoundingClientRect(),b=target.getBoundingClientRect();
   if(reduced||!b.width||!b.height||getComputedStyle(target).visibility!=='visible'){
    // Keep the same single audio cue after the victory sound, without movement.
    this.timers.push(setTimeout(()=>{if(active())this.arrive();},start+(count-1)*stagger+duration));
