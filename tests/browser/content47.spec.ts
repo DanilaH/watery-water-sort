@@ -14,8 +14,8 @@ test('legacy Continue and restart retain the exact old board; map selection resu
  await home48(page);await page.locator('#home-levels').click();await page.locator('[data-level="water-003"]').click();const next=await saved(page);expect(activeKey(next)).toBe('water-003@1');expect(attempt(next).board).toEqual(legacy[2].initial);expect(next.attempts['water-003@1']).toBeDefined();
  await page.reload();await page.locator('#home-play').click();expect(activeKey(await saved(page))).toBe('water-003@1');
 });
-test('legacy stars remain on the map after the revised board starts and old Next still advances',async({page})=>{
- await openLegacy(page,2,true);await expect(page.locator('#continue')).toBeVisible();await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 4');
+test('legacy stars remain on the map after the revised board starts and returning still advances',async({page})=>{
+ await openLegacy(page,2,true);await expect(page.locator('#continue')).toBeHidden();await expect(page.locator('#level-title')).toHaveText('Уровень 4');
  await home48(page);await page.locator('#home-levels').click();const button=page.locator('[data-level="water-003"]');await expect(button.locator('.map-star[data-filled="true"]')).toHaveCount(3);await button.click();
  await home48(page);await page.locator('#home-levels').click();await expect(page.locator('[data-level="water-003"] .map-star[data-filled="true"]')).toHaveCount(3);
 });

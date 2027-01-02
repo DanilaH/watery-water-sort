@@ -1,10 +1,11 @@
+import {finishSeeded} from './navigation';
 import {hint48,home48,stars48} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,attempt,levelKey,seededRestart,goalFor,displaySlots,moved} from '../../src/core/session';
 import {goalList,moveFor,moves} from '../../src/core/rules';import {goalStart,playerMoves} from '../../src/core/goalStart';import {targets} from '../../src/core/ratings';import {preparedProof as proof} from '../fixtures/currentProof';
 async function saved(page:Page){return page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));}
 async function open(page:Page,index:number,win=false,firstVisit=false){let s={...fresh(),current:index,completed:levels.slice(0,40).filter((_,i)=>!firstVisit||i!==index).map(l=>l.id)};s.settings.sound=false;
- if(win){s=seededRestart(s);for(const m of proof.find(p=>p.level===index&&!p.extra)!.path)s=moved(s,m);}
+ if(win){s=seededRestart(s);for(const m of proof.find(p=>p.level===index&&!p.extra)!.path.slice(0,-1))s=moved(s,m);}
  await page.addInitScript(s=>{if(sessionStorage.visual44)return;sessionStorage.visual44='1';localStorage.setItem('water-sort-v1',JSON.stringify(s));},s);await page.goto('/');
  await page.evaluate(async()=>{const p='/src/game/WaterScene.ts',m=await import(p),f=m.WaterScene.prototype.positions;m.WaterScene.prototype.positions=function(){(window as any).visual44=this;return f.call(this);};});
  await page.locator('#home-play').click();await expect(page.locator('canvas')).toBeVisible();await page.waitForTimeout(350);
@@ -25,8 +26,8 @@ test('select and replay start filled; Undo cannot remove setup; hint and star sc
  await home48(page);await page.locator('#home-levels').click();await expect(page.locator('.level-mechanic')).toHaveCount(0);await expect(page.locator('.levels')).not.toContainText(/ходов|Мини|Цель/);await page.locator('[data-level="water-013"]').click();await expect(page.locator('#moves')).toHaveText('Ходов: 0');expect(attempt(await saved(page)).board[0].length).toBeGreaterThan(0);
 });
 test('selection after tutorial explains only a blocked source; completed result avoids duplicate counters',async({page})=>{
- await open(page,12,true);await expect(page.locator('#continue')).toBeVisible();await expect(page.locator('#status')).toHaveText('');await expect(page.locator('#earned-stars')).toHaveText('★★★');await expect(page.locator('#moves')).toHaveText(`Ходов: ${proof.find(p=>p.level===12&&!p.extra)!.optimal}`);
- await home48(page);await expect(page.locator('#home-summary')).toHaveText('Уровень 4');await page.locator('#home-levels').click();await page.locator('[data-level="water-014"]').click();
+ await open(page,12,true);await finishSeeded(page,proof.find(p=>p.level===12&&!p.extra)!.path.at(-1)!);await expect(page.locator('#continue')).toBeVisible();await expect(page.locator('#status')).toHaveText('');await expect(page.locator('#earned-stars')).toHaveText('★★★');await expect(page.locator('#moves')).toHaveText(`Ходов: ${proof.find(p=>p.level===12&&!p.extra)!.optimal}`);
+ await home48(page);await expect(page.locator('#home-summary')).toHaveText('Пройдено 40 из 500');await page.locator('#home-levels').click();await page.locator('[data-level="water-014"]').click();
  const s=await saved(page),board=attempt(s).board,rules=goalFor(s),legal=moves(board,rules);
  const blocked=board.findIndex((t,i)=>t.length>0&&!goalList(rules).some(g=>g.index===i)&&!legal.some(m=>m.from===i));
  expect(blocked).toBeGreaterThanOrEqual(0);

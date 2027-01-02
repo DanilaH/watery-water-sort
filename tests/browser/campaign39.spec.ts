@@ -17,6 +17,6 @@ for(const version of [2,3])for(const fast of [false,true])test(`flow raises the 
 });
 test('a completed old final puzzle continues to stage 41 with existing records intact',async({page})=>{
  let s={...fresh(),current:11,completed:campaign.slice(0,40).map(i=>levels[i].id)};for(const m of levels[11].witness)s=moved(s,m);const best=structuredClone(s.best);
- await open(page,s);await expect(page.locator('#level-title')).toHaveText('Уровень 40');await expect(page.locator('#continue')).toHaveText('Дальше →');await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 41');
+ await open(page,s);await expect(page.locator('#continue')).toBeHidden();await expect(page.locator('#level-title')).toHaveText('Уровень 41');
  const loaded=await page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));expect(loaded.current).toBe(40);expect(loaded.best).toEqual(best);expect(attempt(loaded).board).toEqual(levels[40].initial);
 });

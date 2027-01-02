@@ -110,3 +110,29 @@ body.light #dialog .campaign-map .levels button:disabled { opacity:1;background:
 @media(min-height:540px) and (min-width:360px) {
  #app #next-star-goal { font-size:13px }
 }
+
+/* A one-time explanation for returning players whose stage moved. */
+#home .order-explained #home-summary { margin-bottom:5px;color:var(--text) }
+#home #home-order-note { margin:0 0 20px;font-size:14px;line-height:1.35 }
+#home #home-order-note span { white-space:nowrap }
+@media(orientation:portrait) and (max-height:620px){
+ #home .order-explained .home-hero { margin-bottom:5px;min-height:32px }
+ #home .order-explained #home-summary { margin:6px 0 2px }
+ #home #home-order-note { font-size:12px;margin-bottom:12px }
+}
+@media(orientation:landscape) and (max-height:550px){
+ #home #home-wallet { top:8px;top:max(8px,var(--safe-top)) }
+ #home .home-actions { margin-top:52px;align-self:center }
+ #home .home-actions #home-play { min-height:54px;font-size:18px }
+ #home .order-explained .home-hero { height:94px;max-height:28vh;margin:24px auto 4px }
+ #home .order-explained #home-summary { margin:4px 0 }
+ #home #home-order-note { grid-column:1;grid-row:4;font-size:12px;margin:0 }
+}
+@media(orientation:landscape) and (max-height:370px){
+ #home .home-hero { height:104px;margin:24px auto 4px }
+ #home #home-challenge { margin-top:4px }
+}
+@media(orientation:landscape) and (max-width:510px){
+ #home .home-content { column-gap:12px }
+ #home .home-actions #home-play { font-size:16px }
+}

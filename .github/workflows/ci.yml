@@ -107,6 +107,8 @@ jobs:
             ref: fff3d8161f4a5ce097d462890fa3af211c26f883
           - code: 65
             ref: 6dcbbcbd1bedad01558b022a9498ed58c9d1535c
+          - code: 66
+            ref: 910e096c933d9ce7ba895c827bdc68d36e597e50
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -135,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [60, 64, 65]
+        code: [60, 64, 65, 66]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -194,7 +196,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: preview-upgrade-${{ matrix.code }}-to-66
+          name: preview-upgrade-${{ matrix.code }}-to-67
           path: upgrade-result.json
           if-no-files-found: error
 

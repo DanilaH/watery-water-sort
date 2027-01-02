@@ -20,7 +20,7 @@ jobs:
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 22
     steps:
       - name: Require a successful optimized build from this repository's main branch
         id: source
@@ -54,6 +54,39 @@ jobs:
         run: |
           test "$(cat candidate-commit.txt)" = "$EXPECTED_COMMIT"
           sha256sum --check candidate-apk.sha256
+      - name: Select the signed 66 to 67 upgrade check
+        id: baseline
+        run: |
+          set -euo pipefail
+          apk=optimized/android/app/build/outputs/apk/release/app-release.apk
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          code="$("$aapt" dump badging "$apk" | sed -nE "s/^package: name='com[.]danilah[.]waterywatersort' versionCode='([0-9]+)'.*/\1/p")"
+          [[ "$code" =~ ^[0-9]+$ ]]
+          # GitHub expires_at for artifact 18467353401. A missing artifact or
+          # download failure before this instant must fail the version 67 gate.
+          if [[ "$code" != 67 ]]; then
+            reason="candidate versionCode=$code is outside the 66 to 67 upgrade"
+          elif (( $(date -u +%s) >= $(date -u -d '2027-01-16T13:14:59Z' +%s) )); then
+            reason="signed 66 artifact 18467353401 expired"
+          else
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p release-upgrade
+          echo "SKIPPED: $reason" | tee release-upgrade/result.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Signed upgrade SKIPPED: $reason"
+          echo 'required=false' >> "$GITHUB_OUTPUT"
+      - name: Download the tested 0.65.0 release
+        if: steps.baseline.outputs.required == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: perelevy-rustore-apk
+          run-id: 53301843812
+          github-token: ${{ github.token }}
+          path: release-66
+      - name: Require the original release APK bytes
+        if: steps.baseline.outputs.required == 'true'
+        run: echo '7535152605b2f9525a88a012c79b9ce05b1412d1d0989db07c4abf84f230c1a6  release-66/app-release.apk' | sha256sum --check
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -73,6 +106,7 @@ jobs:
           DISPLAY: ':93'
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
+          TEST_SIGNED_UPGRADE: ${{ steps.baseline.outputs.required }}
         with:
           api-level: 35
           target: google_apis
@@ -85,8 +119,25 @@ jobs:
             adb shell am wait-for-broadcast-idle
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
-            adb install -r optimized/android/app/build/outputs/apk/release/app-release.apk
+            if [ "$TEST_SIGNED_UPGRADE" = true ]; then python3 tools/release-device-smoke.py --upgrade release-66/app-release.apk optimized/android/app/build/outputs/apk/release/app-release.apk; fi
+            adb install optimized/android/app/build/outputs/apk/release/app-release.apk
             python3 tools/release-device-smoke.py || { timeout 12 adb logcat -d -s AndroidRuntime:E > device-smoke/crashes.txt || true; exit 1; }
+      - name: Require evidence before promoting the APK
+        run: |
+          grep -q '^PASS:' device-smoke/result.txt
+          if [[ "${{ steps.baseline.outputs.required }}" == true ]]; then
+            test -s release-upgrade/upgrade-result.json
+            grep -q '^PASS:' release-upgrade/result.txt
+          else
+            grep -q '^SKIPPED:' release-upgrade/result.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perelevy-release-upgrade-evidence
+          path: release-upgrade/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

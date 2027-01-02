@@ -15,6 +15,7 @@ import {Ads} from './platform/ads';
 import {ECONOMY,settleEconomy,ownHint,adviceKey,hasHintCredit,purchaseBoost,spendBoost,boostStock,type Boost} from './core/economy';
 import {CoinReward} from './game/CoinReward';
 import {Analytics,type EventName,type EventData} from './platform/analytics';
+import {AttemptEntries,tutorialMilestones} from './platform/attemptAnalytics';
 import {HintRoute} from './core/hintRoute';
 import {campaign,stageNumber,continuation,available as levelAvailable} from './core/campaign';
 import {hasUnknown} from './core/knowledge';
@@ -36,6 +37,7 @@ import './webview.css';
 import './fieldGuide.css';
 import './menu65.css';
 import {mountAmbient} from './game/Ambient';
+import {showOrderNotice,hideOrderNotice} from './game/OrderNotice';
 import {mountHomeHero} from './game/HomeHero';
 import { Sound } from './audio/sound';
 import { WaterScene } from './game/WaterScene';
@@ -124,6 +126,7 @@ function stuck(){
 
 const hintRoute=new HintRoute();
 const blockers=new Set<string>();
+let attemptEntries=new AttemptEntries(state);
 const analytics=new Analytics();let activeSince:number|undefined,activeMs=0;
 function measureActive(){if(activeSince!==undefined){activeMs+=performance.now()-activeSince;activeSince=undefined;}}
 function syncActive(){measureActive();if(!atHome&&!blockers.size&&!document.hidden)activeSince=performance.now();}
@@ -193,6 +196,10 @@ function campaignEnd(){
  return state.completed.length>=campaign.length&&continuation(state)===undefined&&
   (!state.attempts[activeKey(state)]||won(attempt(state).board,goalFor(state)));
 }
+// Preserve paid victories until the player opens the first unfinished puzzle.
+function afterVictory(){
+ return state.attempts[activeKey(state)]&&won(attempt(state).board,goalFor(state))?continuation(state):undefined;
+}
 function paint(){
  const a=attempt(state),finished=won(a.board,goalFor(state))&&!scene.busy;
  document.body.classList.toggle('home',atHome);$('home').hidden=!atHome;$('home').inert=!atHome;$('app').inert=atHome;
@@ -200,11 +207,13 @@ function paint(){
  ambient.setActive(!document.hidden&&![...blockers].some(x=>x!=='home')&&!reduced.matches);
  $('app').setAttribute('aria-hidden',String(atHome));
  const complete=campaignEnd(),count=totalStars(state),perfect=count===campaign.length*3;
+ const next=finished?afterVictory():undefined;
+ const challenge=!complete&&(next===undefined?isHard(state.current,levelFor(state).version):isHard(next,mapLevel(state,next).version));
  $('home-star-bank').hidden=count===0;
  $('home-levels').hidden=complete;
- $('home-play').textContent=entryRequest!==undefined?'Подготавливаем…':complete?(perfect?'Выбрать уровень':'Добрать звёзды'):hasStarted()?'Продолжить':'Играть';
+ $('home-play').textContent=entryRequest!==undefined?'Подготавливаем…':complete?(perfect?'Выбрать уровень':'Добрать звёзды'):next!==undefined?`Играть · уровень ${stageNumber(next)}`:hasStarted()?'Продолжить':'Играть';
  $<HTMLButtonElement>('home-play').disabled=entryRequest!==undefined;$('home-play').setAttribute('aria-busy',String(entryRequest!==undefined));
- if(entryRequest===undefined)$('home-summary').textContent=complete?`Все ${campaign.length} уровней пройдены`:hasStarted()?`Уровень ${stageNumber(state.current)}`:'Собери каждый цвет в свою колбу';
+ if(entryRequest===undefined)$('home-summary').textContent=complete?`Все ${campaign.length} уровней пройдены`:next!==undefined?`Пройдено ${state.completed.length} из ${campaign.length}`:hasStarted()?`Уровень ${stageNumber(state.current)}`:'Собери каждый цвет в свою колбу';
  const theme=themeFor(state.settings);document.body.dataset.theme=theme.id;
  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content=theme.color;
  scene.reduced=reduced.matches;const known=knowledgeFor(state);scene.setKnowledge(known);touch.enabled=state.settings.haptics!==false;reward.setTotal(count,pendingStars?.before);
@@ -216,7 +225,7 @@ function paint(){
  document.body.classList.toggle('with-banner',ads.native);
  ads.surface?.(theme.light&&!blockers.has('dialog'),theme.light);ads.banner(adsAllowed);
  $('star-capacity').textContent=`/ ${levels.length*3}`;
- $('hard-badge').hidden=!isHard(state.current,levelFor(state).version);$('home-challenge').hidden=complete||!isHard(state.current,levelFor(state).version);$('home-play').classList.toggle('hard-level',!complete&&isHard(state.current,levelFor(state).version));
+ $('hard-badge').hidden=!isHard(state.current,levelFor(state).version);$('home-challenge').hidden=!challenge;$('home-play').classList.toggle('hard-level',challenge);
  scene.lockedExtra=false;scene.goal=goalFor(state);scene.slots=displaySlots(state);scene.setBoard(a.board);scene.symbols=state.settings.symbols;scene.light=theme.light;audio.setEnabled(state.settings.sound);
  document.body.classList.toggle('packed-board',displaySlots(state)>=10);document.body.classList.toggle('pouring',scene.busy);document.body.classList.toggle('dense-board',displaySlots(state)>10);document.body.classList.toggle('goal-board',goalList(goalFor(state)).length>0);document.body.classList.toggle('light',theme.light);document.body.classList.toggle('finished',finished);
  $('level-title').innerHTML=`<span>Уровень</span> <strong>${stageNumber(state.current)}</strong>`;$('moves').textContent=`Ходов: ${playerMoves(a)}`;
@@ -246,7 +255,7 @@ function paint(){
  if(dead)$('notice-help').textContent=playerMoves(a)>0?'Помощь бесплатно':'Что делать?';
  $('notice').classList.toggle('is-stuck',dead);
  $('hint').classList.toggle('rescue-highlight',dead);
- $('continue').textContent=complete?'К уровням →':'Дальше →';
+ $('continue').textContent=complete?'К уровням →':next!==undefined&&stageNumber(next)!==stageNumber(state.current)+1?`К уровню ${stageNumber(next)}`:'Дальше →';
  const starGoal=$('next-star-goal'),target=targets(activeKey(state));
  starGoal.hidden=!finished||earned===3;
  const scored=playerMoves(a),limit=(earned===1?target.two:target.three)-(a.setup??0);
@@ -302,21 +311,39 @@ function modal(title:string,description:string,buttons:{label:string;action:()=>
 }
 function completeEntry(){
  if(entryRequest===undefined||!scene.ready||document.hidden||[...blockers].some(b=>b!=='home'))return false;
- const reason=entryRequest;entryRequest=undefined;activateGame(reason);return true;
+ const reason=entryRequest;entryRequest=undefined;
+ if(reason==='home_next')resumeGame();else activateGame(reason);
+ return true;
 }
 function activateGame(reason='resume'){
  if(!scene.ready){entryRequest=reason;atHome=true;dialog.close();parkControls();blockers.delete('dialog');block('home',true);return;}
+ hideOrderNotice($('home-order-note'));
  entryRequest=undefined;atHome=false;dialog.close();parkControls();blockers.delete('dialog');blockers.delete('home');
  audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current,levelFor(state).version)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();
  // Repainting the same attempt after help is not a new session or a resume.
  if(reason!=='assist'){
-  resumedAwaitingMove=!!playerMoves(attempt(state));
-  track(resumedAwaitingMove?'level_resume':'level_start',{reason});
+  const event=attemptEntries.opened(state);
+  resumedAwaitingMove=event==='level_resume'&&playerDidMove(attempt(state));
+  if(event)track(event,{reason});
  }
 }
 function resumeGame(){
- if(locked)return;
+ if(!atHome||locked||dialog.open||entryRequest!==undefined)return;
  if(campaignEnd()){menu();return;}
+ const next=afterVictory();
+ if(next!==undefined){
+  if(!scene.ready||document.hidden||[...blockers].some(b=>b!=='home')){
+   entryRequest='home_next';paint();return;
+  }
+  // No startup ad or duplicate request after a killed interstitial.
+  const source=state,transition_id=newId();
+  track('next_input',{transition_id,reason:'home_next'});
+  track('next_tap',{transition_id,reason:'home_next'});
+  const opened=switchLevel(next,'home_next');
+  track('next_decision',{transition_id,reason:opened?'home_direct':'save_error'},source.current,source);
+  if(opened)track('next_open',{transition_id,source_stage:stageNumber(source.current),destination:String(stageNumber(next))});
+  return;
+ }
  analytics.boot('play');
  // Persist the first start too, so returning without moves still says Continue.
  if(!state.attempts[activeKey(state)]&&!commit(seededRestart(state)))return;
@@ -332,7 +359,7 @@ function switchLevel(index:number,reason='select'){
  const source=state;
  measureActive();interrupt();
  if(!commit(enterLevel(source,index))){syncActive();return false;}
- track('level_leave',{reason},source.current,source);
+ if(!atHome)track('level_leave',{reason},source.current,source);
  activeMs=0;hintRoute.clear();activateGame(reason);
  if(reason==='next'&&!atHome)easeField(.42,160);
  return true;
@@ -362,7 +389,10 @@ function accept(m:Move,acknowledged=false){
  if(firstMove)track('attempt_first_move',{reason:followed?'hint':'manual'});
  if(firstColor)track('attempt_first_color',{reason:followed?'hint':'manual'});
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
- if(won(attempt(state).board,goalFor(state))){track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});if(first&&state.current===1&&state.completed.includes(levels[0].id))track('tutorial_complete');}
+ if(won(attempt(state).board,goalFor(state))){
+  track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});
+  for(const milestone of tutorialMilestones(state,first))track(milestone);
+ }
  hintRoute.accepted(before,m,beforeRules);checkPosition();
  // A third selection may already have arrived while the first pour was in flight.
  if(!acknowledged)clearIntent();
@@ -701,7 +731,7 @@ $('rescue').onclick=$('notice-help').onclick=help;
 function menu(){
  const completed=new Set(state.completed),complete=campaignEnd();
  const improve=complete?campaign.find(i=>earnedStars(state,i,completed)<3):undefined;
- const focus=improve??state.current;
+ const focus=improve??(atHome?afterVictory():undefined)??state.current;
  const summary=complete?`Собрано звёзд: ${totalStars(state)} из ${levels.length*3}`:`Пройдено ${completed.size} из ${levels.length}`;
  const body=modal('Уровни',summary,[{label:atHome||complete?'В главное меню':'Продолжить игру',action:!atHome&&complete?showHome:close}]);
  body.classList.add('campaign-map');
@@ -932,6 +962,7 @@ function showReadFailure(){modal('Прогресс недоступен','Не �
  if(retry.future){locked=true;showFuture();return;}
  if(retry.unavailable){showReadFailure();return;}
  state=settleEconomy(retry.state);locked=retry.corrupt;recoveryNotice=recoveryText(retry);
+ attemptEntries=new AttemptEntries(state);
  if(retry.corrupt){showCorrupt();return;}
  interrupt();close();scene.reveal();void recoverRewards();
  }}]);}
@@ -1021,4 +1052,5 @@ async function watchForCoins(kind?:Boost){
 }
 
 // Reveal only after synchronous startup has bound controls and restored the theme.
+if(!locked&&!loaded.recovered)showOrderNotice(state,$('home-order-note'));
 void observeStartup(revealStartup(homeHeroReady),firstFrame);

@@ -1,8 +1,9 @@
 """Black-box smoke of the installed, signed APK on the Pixel 6 CI emulator."""
-import subprocess,time,re,xml.etree.ElementTree as ET
+import argparse,hashlib,json,subprocess,time,re,xml.etree.ElementTree as ET
 from pathlib import Path
 
-OUT=Path('device-smoke');OUT.mkdir(exist_ok=True)
+OUT=Path('device-smoke')
+NEXT='Играть · уровень 2'
 PKG='com.danilah.waterywatersort'
 def adb(*args):
     return subprocess.check_output(['adb',*args],text=True,stderr=subprocess.STDOUT,timeout=30)
@@ -77,57 +78,135 @@ def expect(label):
     tree=ui()
     assert any(label in (n.get('text','')+' '+n.get('content-desc','')) for n in tree.iter('node')),label
 
-adb('shell','am','force-stop',PKG)
-adb('logcat','-c')
-adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
-click('Играть',capture='01-home')
-expect('Уровень 1')
-shot('02-level-1')
-# Real touchscreen input unlocks the audio context and runs the native haptic path.
+def start():
+    adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
+
+def stop():
+    adb('shell','input','keyevent','KEYCODE_HOME')
+    # Allow WebView to persist the previous foreground session before killing it.
+    time.sleep(6)
+    adb('shell','am','force-stop',PKG)
+
 def pour(a,b):
+    # Real touchscreen input also runs the native audio and haptic paths.
     for tube in (a,b):
         click(f'Колба {tube}.', prefix=True)
-pour(2,4)
-shot('03-first-pour')
-def kill_and_restore():
+
+def play_first_level(fresh):
+    start()
+    click('Играть',capture='01-home')
+    expect('Уровень 1')
+    shot('02-level-1')
+    pour(2,4)
+    shot('03-first-pour')
+    if fresh:
+        stop()
+        start()
+        click('Продолжить')
+        expect('Уровень 1')
+    pour(1,2)
+    pour(4,1)
+    expect('Дальше')
+    shot('04-victory')
+    stop()
+
+def resume_after_win():
+    start()
+    click(NEXT,capture='04b-next-home')
+    expect('Уровень 2')
+    expect('Колба 2.')
+    shot('05-level-2')
+
+def check_crashes():
+    crashes=adb('logcat','-d','-s','AndroidRuntime:E')
+    (OUT/'crashes.txt').write_text(crashes)
+    assert 'FATAL EXCEPTION' not in crashes,crashes
+
+def fresh_smoke():
+    adb('shell','am','force-stop',PKG)
+    adb('logcat','-c')
+    play_first_level(fresh=True)
+    resume_after_win()
+    click('Пауза')
+    shot('06-pause')
+    click('Настройки')
+    expect('Звуки')
+    shot('07-preferences')
+    click('Назад')
+    click('Продолжить')
     adb('shell','input','keyevent','KEYCODE_HOME')
     time.sleep(1)
-    adb('shell','am','force-stop',PKG)
-    adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
+    start()
+    time.sleep(2)
+    expect('Уровень 2')
+    shot('08-returned')
+    stop()
+    start()
     click('Продолжить')
-kill_and_restore()
-expect('Уровень 1')
-pour(1,2)
-pour(4,1)
-expect('Дальше')
-shot('04-victory')
-kill_and_restore()
-expect('Дальше')
-click('Дальше →')
-expect('Уровень 2')
-shot('05-level-2')
-click('Пауза')
-shot('06-pause')
-click('Настройки')
-expect('Звуки')
-shot('07-preferences')
-# Close preferences to pause, then resume through real screen controls.
-click('Назад')
-click('Продолжить')
-adb('shell','input','keyevent','KEYCODE_HOME')
-time.sleep(1)
-adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
-time.sleep(2)
-expect('Уровень 2')
-shot('08-returned')
-adb('shell','am','force-stop',PKG)
-adb('shell','am','start','-W','-n',PKG+'/.MainActivity')
-time.sleep(6)
-click('Продолжить')
-expect('Уровень 2')
-shot('09-restored')
-crashes=adb('logcat','-d','-s','AndroidRuntime:E')
-(OUT/'crashes.txt').write_text(crashes)
-assert 'FATAL EXCEPTION' not in crashes,crashes
-(OUT/'result.txt').write_text('PASS: cold start, real pours, victory, next level, pause, preferences, background/resume, force-stop/save restoration\n')
-print('DEVICE SMOKE PASSED')
+    expect('Уровень 2')
+    shot('09-restored')
+    check_crashes()
+    (OUT/'result.txt').write_text('PASS: cold start, pours, mid-game restart, victory, cold next level, pause, preferences, background/resume, force-stop/save restoration\n')
+    print('DEVICE SMOKE PASSED')
+
+def installed(expected_code):
+    dump=adb('shell','dumpsys','package',PKG)
+    def value(pattern):
+        m=re.search(pattern,dump)
+        assert m,'Missing package field: '+pattern
+        return m.group(1).strip()
+    code=int(value(r'\bversionCode=(\d+)\b'))
+    assert code==expected_code,(code,expected_code)
+    return {'versionCode':code,'uid':int(value(r'\b(?:userId|appId)=(\d+)\b')),
+            'firstInstallTime':value(r'\bfirstInstallTime=([^\r\n]+)')}
+
+def upgrade_smoke(old,new):
+    # Install only into a clean, disposable CI emulator. Never remove an
+    # installation that could have belonged to someone else.
+    if not adb('get-serialno').strip().startswith('emulator-'):
+        raise RuntimeError('Upgrade smoke requires an emulator')
+    def present():
+        return 'package:'+PKG in adb('shell','pm','list','packages',PKG).splitlines()
+    if present():
+        raise RuntimeError('Upgrade smoke requires a clean emulator')
+    adb('logcat','-c')
+    adb('install',str(old))
+    try:
+        before=installed(66)
+        play_first_level(fresh=False)
+        # Observe the actual persisted victory in 0.65.0 before replacing it.
+        start()
+        click('Продолжить')
+        expect('Дальше')
+        shot('04a-old-restored')
+        stop()
+        adb('install','-r',str(new))
+        after=installed(67)
+        assert before['uid']==after['uid'] and before['firstInstallTime']==after['firstInstallTime'],(before,after)
+        resume_after_win()
+        check_crashes()
+        result={'package':PKG,'before':before,'after':after,'sameInstall':True,
+                'baselineColdVictory':True,'homeButton':NEXT,'stage':2,
+                'oldSha256':hashlib.sha256(old.read_bytes()).hexdigest(),
+                'newSha256':hashlib.sha256(new.read_bytes()).hexdigest()}
+    except Exception:
+        (OUT/'crashes.txt').write_text(adb('logcat','-d','-s','AndroidRuntime:E'))
+        raise
+    finally:
+        adb('uninstall',PKG)
+        assert not present(),'Upgrade installation was not removed'
+    (OUT/'upgrade-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+    (OUT/'result.txt').write_text('PASS: signed 66 to 67, cold victory, same UID and install time, direct level 2, clean uninstall\n')
+    print('SIGNED UPGRADE PASSED')
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--upgrade',nargs=2,type=Path,metavar=('BASELINE','CANDIDATE'))
+    args=parser.parse_args()
+    if args.upgrade:
+        OUT=Path('release-upgrade')
+    OUT.mkdir(exist_ok=True)
+    if args.upgrade:
+        upgrade_smoke(*args.upgrade)
+    else:
+        fresh_smoke()

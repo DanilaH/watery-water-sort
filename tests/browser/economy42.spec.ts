@@ -1,3 +1,4 @@
+import {finishSeeded} from './navigation';
 import {hint48} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,moved,attempt,restarted,levelKey,type Save} from '../../src/core/session';
@@ -37,9 +38,9 @@ test('short portrait banner fits before the native SDK can report a height',asyn
  expect(slot.height).toBe(50);expect(slot.y+slot.height).toBeLessThanOrEqual(420);
 });
 for(const stage of [3,4,5])test(`interstitial eligibility after winning stage ${stage}`,async({page})=>{
- let s=fresh();s.current=campaign[stage-1];s.completed=campaign.slice(0,stage-1).map(i=>levels[i].id);for(const m of levels[s.current].witness)s=moved(s,m);s=settleEconomy(s);
+ let s=fresh();s.current=campaign[stage-1];s.completed=campaign.slice(0,stage-1).map(i=>levels[i].id);for(const m of levels[s.current].witness.slice(0,-1))s=moved(s,m);s=settleEconomy(s);
  await page.route('**/src/platform/ads.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Ads{native=true;prepare(){}banner(){}async show(){sessionStorage.ads42='1';return {status:'unavailable'}}}`}));
- await open(page,s);expect(await page.evaluate(()=>sessionStorage.ads42)).toBeUndefined();
+ await open(page,s);await finishSeeded(page,levels[s.current].witness.at(-1)!);expect(await page.evaluate(()=>sessionStorage.ads42)).toBeUndefined();
  await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень '+(stage+1));
  expect(await page.evaluate(()=>sessionStorage.ads42)).toBe(stage===5?'1':undefined);
  if(stage===5)expect((await saved(page)).wallet!.adAttemptAfter).toBeGreaterThan(Date.now());
@@ -60,7 +61,7 @@ test('earned coins retry a failed game save without requesting a second advertis
 test('a pending receipt query never blocks Next; late receipts use the new level and all reach ack',async({page})=>{
  let s=fresh();for(const m of levels[0].witness)s=moved(s,m);
  await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{pending(){return new Promise(resolve=>window.deliver61=()=>resolve(['a','b'].map(token=>({token,level:'coins:'+token}))))}ack(t){(window.acks61??=[]).push(t);return new Promise(()=>{})}}`}));
- await open(page,settleEconomy(s));await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
+ await open(page,settleEconomy(s));await expect(page.locator('#continue')).toBeHidden();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
  await page.evaluate(()=>(window as any).deliver61());await expect(page.locator('#coins')).toHaveText('190');await expect(page.locator('#wallet')).toBeEnabled();
  expect(await page.evaluate(()=>(window as any).acks61)).toEqual(['a','b']);expect((await saved(page)).current).toBe(campaign[1]);
 });

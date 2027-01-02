@@ -28,3 +28,10 @@ export async function restart48(page:Page){await pause48(page);await page.locato
 export async function hint48(page:Page){await page.locator('#hint').click();}
 export async function stars48(page:Page){await pause48(page);await page.locator('#star-target').click();}
 export async function help48(page:Page){await pause48(page);await page.locator('#rescue').click();}
+
+/** Finish through the input layer. Loading a paid victory goes straight to the next field. */
+export async function finishSeeded(page:Page,move:{from:number,to:number}){
+ await expect(page.locator('#hint')).toBeEnabled();
+ for(const i of [move.from,move.to])await page.locator('.accessible-field button').nth(i).press('Enter');
+ await expect(page.locator('#continue')).toBeVisible();
+}

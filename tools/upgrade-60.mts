@@ -9,9 +9,9 @@ import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {layout} from '../src/game/geometry';
 import {levels as current,levelByKey} from '../src/core/session';
 // Play the baseline APK using its own second puzzle, archived in 0.65.
-const levels=[current[0],levelByKey('water-002@1')!,current[2]];
 import type {Save} from '../src/core/session';
 const [mode,oldPath,newPath,evidence,expectedCode='60']=process.argv.slice(2);
+const levels=[current[0],expectedCode==='66'?current[1]:levelByKey('water-002@1')!,current[2]];
 assert(['web','android'].includes(mode)&&oldPath&&newPath&&evidence,'upgrade-60.mts web|android baseline candidate report.json');
 let page!:Page; // Assigned by the web/new-page or native target-selection step before play.
 const saved=():Promise<Save>=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
@@ -45,8 +45,39 @@ async function run(upgrade:()=>Promise<void>,reopen:()=>Promise<void>){
  for(let j=0;j<levels[2].witness.length;j++)await pour(2,j);
  await expect(page.locator('#continue')).toBeVisible();const win=await saved();
  assert.equal(win.campaignVersion,3);assert(win.completed.includes(levels[2].id));assert(win.wallet!.coins>before.wallet!.coins);assert.equal(win.wallet!.tubes,2);
- await reopen();await play();await expect(page.locator('#continue')).toBeVisible();assert.deepEqual(await saved(),win);
- return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes,campaignVersion:win.campaignVersion},undo:true,reload:true};
+ await reopen();await expect(page.locator('#home-play')).toHaveText('Играть · уровень 4');
+ assert.deepEqual(await saved(),win);
+ await play();await expect(page.locator('#level-title')).toHaveText('Уровень 4');
+ const next=await saved();assert.equal(next.current,3);
+ for(const [k,a] of Object.entries(win.attempts))assert.deepEqual(next.attempts[k],a);
+ assert.deepEqual(next.wallet,win.wallet);assert.deepEqual(next.completed,win.completed);assert.deepEqual(next.best,win.best);
+ return {played:[1,2,3],before:{stage:3,moves:1,coins:before.wallet!.coins,tubes:2,best:Object.keys(before.best!).length,theme:'ice',fast:true},after:{coins:win.wallet!.coins,tubes:win.wallet!.tubes,campaignVersion:win.campaignVersion},undo:true,reload:true,resumeStage:4};
+}
+// The newest preview upgrade runs on an isolated emulator with the network
+// disabled before starting the candidate. Exercise the real Java bridge and
+// the SDK-unavailable path. Never click an ad or use production inventory.
+async function offlineNext(){
+ const {campaign}=await import('../src/core/campaign');
+ const {preparedProof}=await import('../tests/fixtures/currentProof');
+ for(const stage of [4,5]){
+  const index=campaign[stage-1],path=preparedProof.find(p=>p.level===index&&!p.extra)!.path;
+  await expect(page.locator('#level-title')).toHaveText('Уровень '+stage);
+  for(const m of path){
+   await expect(page.locator('#hint')).toBeEnabled();
+   const revision=(await saved()).revision;
+   for(const i of [m.from,m.to])await page.locator('.accessible-field button').nth(i).evaluate((b:HTMLButtonElement)=>b.click());
+   await expect.poll(async()=>(await saved()).revision).toBeGreaterThan(revision);
+  }
+  await expect(page.locator('#continue')).toBeVisible();
+  const before=await saved();assert(!before.wallet!.adAttemptAfter);
+  await page.locator('#continue').click();
+  await expect(page.locator('#level-title')).toHaveText('Уровень '+(stage+1));
+  const next=await saved();assert.equal(next.current,campaign[stage]);
+  assert.equal(next.wallet!.coins,before.wallet!.coins);assert(!next.wallet!.adAfter);
+  assert.equal(!!next.wallet!.adAttemptAfter,stage===5);
+ }
+ await expect(page.locator('#hint')).toBeEnabled();
+ return {firstRequest:5,opened:6,unchangedBalance:true};
 }
 if(mode==='web'){
  let dir=resolve(oldPath);const mime:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2','.png':'image/png','.wav':'audio/wav'};
@@ -57,11 +88,12 @@ if(mode==='web'){
  }finally{await browser.close();server.closeAllConnections();server.close();}
 }else{
  const pkg='com.danilah.waterywatersort.preview3',adb=(...args:string[])=>execFileSync('adb',args,{encoding:'utf8',timeout:60000}).trim();
+ if(expectedCode==="66")assert(adb("get-serialno").startsWith("emulator-"),"The offline test requires a disposable emulator");
  assert(!adb('shell','pm','list','packages',pkg).includes('package:'+pkg),'Use a fresh emulator; existing data will not be touched');
  adb('install',oldPath);const meta=()=>adb('shell','dumpsys','package',pkg);
  const installed=(s:string)=>s.match(/firstInstallTime=(.+)/)?.[1],uid=(s:string)=>s.match(/(?:userId|appId)=(\d+)/)?.[1];
  const baseline=meta(),from=Number(baseline.match(/versionCode=(\d+)\b/)?.[1]);
- assert([60,64,65].includes(from)&&from===Number(expectedCode)&&installed(baseline)&&uid(baseline));
+ assert([60,64,65,66].includes(from)&&from===Number(expectedCode)&&installed(baseline)&&uid(baseline));
  // Keep a single forward scoped to the current process. The Playwright Android
  // device monitor also opens ADB transports to every WebView in the guest.
  let connection:Browser|undefined,port:string|undefined;
@@ -123,11 +155,24 @@ if(mode==='web'){
    assert.deepEqual(await saved(),checkpoint,'Baseline did not persist the last move before the upgrade');
    console.log('Cold baseline state verified, revision',checkpoint.revision);
    await stop();adb('install','-r',newPath);
-   const candidate=meta();assert(/versionCode=66\b/.test(candidate));
+   const candidate=meta();assert(/versionCode=67\b/.test(candidate));
    assert.equal(installed(candidate),installed(baseline));assert.equal(uid(candidate),uid(baseline));
+   if(from===66){
+    adb('shell','cmd','connectivity','airplane-mode','enable');
+    adb('shell','svc','wifi','disable');
+    assert.equal(adb('shell','settings','get','global','airplane_mode_on'),'1');
+   }
    await launch();
   },async()=>{await stop();await launch();});
-  await writeFile(evidence,JSON.stringify({mode,package:pkg,from,to:66,sameInstall:true,baselineColdReload:true,...result},null,2));
+  let offline;
+  if(from===66){
+   await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+   const transition=await offlineNext();
+   const prefs=adb('shell','run-as',pkg,'cat','shared_prefs/water-ads.xml');
+   assert(/name="attempt" value="[1-9]\d{12}"/.test(prefs),'Java must have recorded the ad attempt');
+   offline={...transition,nativeAttempt:true};
+  }
+  await writeFile(evidence,JSON.stringify({mode,offline,package:pkg,from,to:67,sameInstall:true,baselineColdReload:true,...result},null,2));
  }catch(e){
   const diagnostics:Record<string,unknown>={};
   try{diagnostics.webview=adb('shell','dumpsys','webviewupdate').split('\n').find(x=>x.includes('Current WebView package'))?.trim();}catch{}

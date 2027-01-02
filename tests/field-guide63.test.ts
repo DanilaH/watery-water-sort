@@ -35,11 +35,15 @@ test('stage two names a whole group when useful and goes quiet after the first g
  expect(levelFor(stage).version).toBe(2);
  const lesson={text:'Два жёлтых слоя перельются вместе'};
  expect(fieldGuide(stage,null)).toEqual({...lesson,arrow:1});
- expect(fieldGuide(stage,1)).toEqual(lesson);
+ expect(fieldGuide(stage,1)).toEqual({text:'Нажми на пустую колбу',arrow:2});
+ expect(fieldGuide(stage,0,1)).toEqual({text:'Колба полна. Перелей из неё один слой',arrow:2});
+ expect(fieldGuide(stage,1,0)).toEqual({text:'Колба полна. Перелей из неё два слоя',arrow:2});
  expect(fieldGuide(stage,0)).toEqual({text:''});
  for(const to of [2,3]){
   const single=pour(stage,0,to);
-  expect(fieldGuide(single,1)).toEqual(lesson);
+  expect(fieldGuide(single,null)).toEqual({...lesson,arrow:1});
+  expect(fieldGuide(single,1)).toEqual({text:'Нажми на тот же цвет под стрелкой',arrow:to});
+  for(const previous of [0,to])expect(fieldGuide(single,1,previous)).toEqual({text:'Колба полна. Перелей из неё два слоя',arrow:to});
   const grouped=pour(single,1,to);
   expect(fieldGuide(grouped,null)).toEqual({text:''});
   expect(fieldGuide(grouped,to)).toEqual({text:''});
@@ -51,7 +55,9 @@ test('stage two names a whole group when useful and goes quiet after the first g
  const old=start('water-002@1');
  expect(fieldGuide(old,null)).toEqual({text:''});
  const blues=pour(pour(old,0,2),1,0);
- expect(fieldGuide(blues,0)).toEqual({text:'Два голубых слоя перельются вместе'});
+ expect(fieldGuide(blues,null)).toEqual({text:'Два голубых слоя перельются вместе',arrow:0});
+ const target=fieldGuide(blues,0).arrow!;
+ expect(moveFor(attempt(blues).board,0,target)?.amount).toBe(2);
 });
 
 test('undo, coloured receiver and first thaw are taught while they apply',()=>{

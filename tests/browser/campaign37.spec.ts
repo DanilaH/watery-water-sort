@@ -1,3 +1,4 @@
+import {finishSeeded} from './navigation';
 import {startingBoard} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,moved,attempt,levelKey,type Save} from '../../src/core/session';
@@ -40,7 +41,7 @@ for(const [width,height]of [[320,480],[568,320],[390,844]])test(`new final level
 });
 
 test('failed write while changing campaign stage leaves the completed puzzle and its saved record intact',async({page})=>{
- let s={...fresh(),current:2,completed:[levels[0].id,levels[1].id]};for(const m of levels[2].witness)s=moved(s,m);await open(page,s);const before=await saved(page);await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError');};});await page.locator('#continue').click();await expect(page.locator('#status')).toContainText('Изменение не принято');expect(await saved(page)).toEqual(before);await expect(page.locator('#level-title')).toHaveText('Уровень 3');
+ let s={...fresh(),current:2,completed:[levels[0].id,levels[1].id]};for(const m of levels[2].witness.slice(0,-1))s=moved(s,m);await open(page,s);await finishSeeded(page,levels[2].witness.at(-1)!);const before=await saved(page);await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError');};});await page.locator('#continue').click();await expect(page.locator('#status')).toContainText('Изменение не принято');expect(await saved(page)).toEqual(before);await expect(page.locator('#level-title')).toHaveText('Уровень 3');
 });
 
 test('a returning player finishes 100, continues into 101 and opens the map at 101–150',async({page})=>{

@@ -1,14 +1,11 @@
 import {campaign} from '../core/campaign';
+import {firstGoal,firstMini,firstIce,firstHidden} from '../core/lessons';
 import {playerMoves} from '../core/goalStart';
 import {CAPACITY, capacityAt, goalAt, goalList, iceIndex, iceOpen, isMini, miniIndex, moveFor, moves, sealedTube, type Board, type Goals, type Move} from '../core/rules';
 import {attempt, goalFor, knowledgeFor, levelFor, levels, type Save} from '../core/session';
 import {colourNames} from './AccessibleField';
 
 type Guide = {text:string; arrow?:number};
-const firstGoal=campaign.find(i=>levels[i].goal||levels[i].goals?.length);
-const firstMini=campaign.find(i=>levels[i].mini!==undefined);
-const firstIce=campaign.find(i=>levels[i].ice!==undefined);
-const firstHidden=campaign.find(i=>levels[i].hidden?.length);
 
 /** The first puzzle has two halves of each colour. Follow the board, not the
  * authored witness: either source and either empty tube are good openings. */
@@ -39,24 +36,38 @@ function firstColour(board:Board,selected:number|null):Guide{
 // Describe a useful, whole pour. Don't suggest moving a sorted stack to
 // another empty tube, or promise both layers when only one would fit.
 const coloursPlural=['голубых','жёлтых','фиолетовых','зелёных','розовых','синих','лимонных','оранжевых'];
-function groupLesson(board:Board,rules:Goals|undefined,selected:number|null,opening:boolean):Guide{
- const legal=moves(board,rules);
+function groupLesson(board:Board,rules:Goals|undefined,selected:number|null,previous?:number|null):Guide{
+ const legal=moves(board,rules).filter(m=>selected===null||m.from===selected);
+ // A tap on another full source changes selection. Explain what will leave
+ // the newly lifted tube, including the single layer beside the first pair.
+ if(previous!=null&&selected!==null&&board[selected].length===capacityAt(rules,selected)){
+  const empty=legal.find(m=>!board[m.to].length);
+  if(empty&&empty.amount<board[selected].length){
+   const amount=['','один слой','два слоя','три слоя'][empty.amount];
+   const join=legal.find(m=>board[m.to].length>0&&m.amount===empty.amount);
+   return {text:`Колба полна. Перелей из неё ${amount}`,arrow:(join??empty).to};
+  }
+ }
  const move=legal.find(m=>{
-  if(m.amount<2||selected!==null&&selected!==m.from)return false;
+  if(m.amount<2)return false;
   const tube=board[m.from],below=tube.length-m.amount-1;
   return below>=0&&tube[below]!==m.color&&legal.every(other=>other.from!==m.from||other.amount===m.amount);
  });
  if(!move)return {text:''};
- return {text:`${move.amount===2?'Два':'Три'} ${coloursPlural[move.color]} слоя перельются вместе`,arrow:opening&&selected===null?move.from:undefined};
+ if(selected===null)return {text:`${move.amount===2?'Два':'Три'} ${coloursPlural[move.color]} слоя перельются вместе`,arrow:move.from};
+ // After a single pour, put the group onto the matching colour if it fits.
+ const join=legal.find(m=>board[m.to].length>0);
+ return join?{text:'Нажми на тот же цвет под стрелкой',arrow:join.to}:{text:'Нажми на пустую колбу',arrow:move.to};
 }
 
 /** No hint search or spent resources. This only describes visible rules. */
 export function fieldGuide(s:Save,selected:number|null,previous?:number|null):Guide{
  const a=attempt(s),board=a.board,rules=goalFor(s),level=levelFor(s),firstVisit=!s.completed.includes(level.id);
  const early=firstVisit&&s.current===campaign[0];
+ const pair=firstVisit&&s.current===campaign[1]&&!level.hidden&&!a.history.some(m=>m.amount>1);
  if(selected!==null){
   if(!board.some((_,to)=>moveFor(board,selected,to,rules)))return {text:'Из этой колбы пока некуда перелить'};
-  if(previous!=null&&board[selected].length===capacityAt(rules,selected)&&moveFor(board,selected,previous,rules)){
+  if(!pair&&previous!=null&&board[selected].length===capacityAt(rules,selected)&&moveFor(board,selected,previous,rules)){
    // A legal reverse pour may itself be a trap outside the teaching puzzle.
    return early?{text:'Колба полна. Перелей из неё',arrow:previous}:{text:'Колба полна. Из неё можно лить'};
   }
@@ -64,7 +75,7 @@ export function fieldGuide(s:Save,selected:number|null,previous?:number|null):Gu
  if(early)return firstColour(board,selected);
  if(!firstVisit)return {text:''};
  const count=playerMoves(a);
- if(s.current===campaign[1]&&!level.hidden&&!a.history.some(m=>m.amount>1))return groupLesson(board,rules,selected,!count);
+ if(pair)return groupLesson(board,rules,selected,previous);
  if(s.current===campaign[2]&&count===1)return {text:'Кнопка «Отмена» вернёт ход'};
  if(s.current===firstGoal&&!count){
   const goal=goalList(rules)[0];

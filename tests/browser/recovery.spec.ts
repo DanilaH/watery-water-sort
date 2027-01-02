@@ -1,3 +1,4 @@
+import {finishSeeded} from './navigation';
 import previous from '../../src/core/levels-v47.json' with {type:'json'};
 import {startGame,reloadGame,openLevels,resumeGame} from './navigation';
 import {test,expect,type Page} from '@playwright/test';import {readFileSync} from 'node:fs';import {layout} from '../../src/game/geometry';
@@ -27,7 +28,7 @@ test('backup notice survives resize until a real board action',async({page})=>{
 });
 
 for(const lastLevel of [false,true])test(`victory target fits small viewports (${lastLevel?'last':'first'} level)`,async({page})=>{
- const current=lastLevel?11:0,l=levels[current];let board=l.initial.map((t:number[])=>[...t]);for(const m of l.witness)board[m.to].push(...board[m.from].splice(-m.amount));const s={...fresh(),current,completed:levels.slice(0,current+1).map((l:any)=>l.id),attempts:{[`${l.id}@${l.version}`]:{board,history:l.witness,extra:false}}};await seed(page,s);await startGame(page);
+ const current=lastLevel?11:0,l=levels[current];let board=l.initial.map((t:number[])=>[...t]);for(const m of l.witness.slice(0,-1))board[m.to].push(...board[m.from].splice(-m.amount));const s={...fresh(),current,completed:levels.slice(0,current+1).map((l:any)=>l.id),attempts:{[`${l.id}@${l.version}`]:{board,history:l.witness.slice(0,-1),extra:false}}};await seed(page,s);await startGame(page);await finishSeeded(page,l.witness.at(-1)!);
  for(const [width,height]of [[320,480],[568,320],[390,844]]){await page.setViewportSize({width,height});await expect(page.locator('#continue')).toBeVisible();await expect.poll(()=>page.evaluate(()=>{const r=document.getElementById('continue')!.getBoundingClientRect(),f=document.getElementById('feedback')!.getBoundingClientRect(),nav=document.querySelector('nav')!.getBoundingClientRect();return r.height>=48&&r.top>=f.top&&r.bottom<=f.bottom+.5&&r.bottom<=innerHeight&&(r.right<=nav.left||r.bottom<=nav.top);})).toBe(true);}
 });
 
