@@ -9,7 +9,7 @@ const challenges=new Set([
  'water-164','water-174','water-221','water-244','water-249','water-252','water-277',
  'water-292','water-299','water-374','water-390','water-401'
 ]);
-export function isHard(index:number){
+export function isHard(index:number,version=levels[index].version){
  const id=levels[index].id;
- return challenges.has(id)||extensionHard(id);
+ return (id==='water-008'&&version<3)||challenges.has(id)||extensionHard(id);
 }

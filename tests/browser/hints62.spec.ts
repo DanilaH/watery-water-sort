@@ -1,13 +1,14 @@
 import {expect, test, type Page} from '@playwright/test';
-import {campaign} from '../../src/core/campaign';
+import {stageNumber} from '../../src/core/campaign';
+import {guideAttempt} from '../guide-fixtures';
 import {adviceKey, hasHintCredit} from '../../src/core/economy';
 import {solveHint} from '../../src/core/hintSolver';
 import {moveFor} from '../../src/core/rules';
-import {activeKey, attempt, enterLevel, fresh, goalFor, moved, undone, type Save} from '../../src/core/session';
+import {activeKey, attempt, goalFor, moved, undone, type Save} from '../../src/core/session';
 import {reloadGame, startGame} from './navigation';
 
-function fixture(stage:number){
- const s=enterLevel(fresh(),campaign[stage-1]);
+function fixture(stage:number|string){
+ const s=guideAttempt(stage);
  s.settings.fast=true;
  s.settings.sound=false;
  Object.assign(s.wallet!,{coins:0,hints:0,tubes:0,shuffles:0});
@@ -98,9 +99,12 @@ for(const [stage,source] of [[15,5],[20,4]]){
  });
 }
 
-for(const [stage,first,to,second,source] of [[3,2,4,3,3],[9,1,5,2,2]]){
+// The former stage 9 has moved and gained a new revision. Players can
+// still resume its original fork and need the same two-move recovery.
+for(const [board,first,to,second,source] of [[3,2,4,3,3],['water-005@3',1,5,2,2]] as const){
+ const stage=stageNumber(guideAttempt(board).current);
  test('stage '+stage+' offers a confirmed two-move recovery and playable free hint with all stocks empty',async({page})=>{
-  const initial=fixture(stage);
+  const initial=fixture(board);
   await open(page,stage,initial);
   for(const [from,destination] of [[first,to],[second,first]]){
    await tube(page,from).press('Enter');

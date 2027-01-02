@@ -182,6 +182,13 @@ export function startLatest(s:Save):Save{
  return seededRestart(n);
 }
 
+// Preview the exact revision enterLevel would resume. A solved attempt
+// keeps its score but a replay starts on the latest layout.
+export function mapLevel(s:Save,index:number):Level{
+ const l=levelFor(s,index),a=s.attempts[`${l.id}@${l.version}`];
+ return a&&l!==levels[index]&&!won(a.board,levelGoals(l,a.thawed===true))?l:levels[index];
+}
+
 /** The map and Next both resume the saved attempt, even on a historical layout. */
 export function enterLevel(s:Save,index:number):Save{
  // Detach the departing live attempt before archiving it. Its mutable history

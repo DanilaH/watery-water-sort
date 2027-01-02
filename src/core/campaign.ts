@@ -33,7 +33,9 @@ export function migrateCampaign(s:Save):Save{
   const previous=s.campaignVersion===1?campaign1:campaign64;
   for(let rank=1;rank<previous.length;rank++){
    const next=previous[rank],id=data[next].id;
-   if(completed.has(data[previous[rank-1]].id)&&!completed.has(id)&&!completed.has(data[campaign[stageNumber(next)-2]].id))unlocked.add(id);
+   if(completed.has(id)||!completed.has(data[previous[rank-1]].id))continue;
+   const predecessor=campaign[stageNumber(next)-2];
+   if(predecessor!==undefined&&!completed.has(data[predecessor].id))unlocked.add(id);
   }
  }
  return {...s,campaignVersion,...(unlocked.size?{unlocked:[...unlocked]}:{})};

@@ -40,7 +40,7 @@ import {mountHomeHero} from './game/HomeHero';
 import { Sound } from './audio/sound';
 import { WaterScene } from './game/WaterScene';
 import { goalList, goalAt, isMini, iceIndex, iceOpen, moveFor, sealedTube, won, moves, type Move } from './core/rules';
-import { attempt, levels, moved, undone, seededRestart, enterLevel, activeKey, levelByKey, levelFor, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
+import { attempt, levels, moved, undone, seededRestart, enterLevel, mapLevel, activeKey, levelByKey, levelFor, offerExtra, displaySlots, grantExtra, goalFor, knowledgeFor, reshuffled, type Save } from './core/session';
 import { SaveStore, NewerSave, UncertainSave } from './platform/storage';
 import {stars,targets} from './core/ratings';
 import {Rewarded,type Receipt} from './platform/rewarded';
@@ -216,7 +216,7 @@ function paint(){
  document.body.classList.toggle('with-banner',ads.native);
  ads.surface?.(theme.light&&!blockers.has('dialog'),theme.light);ads.banner(adsAllowed);
  $('star-capacity').textContent=`/ ${levels.length*3}`;
- $('hard-badge').hidden=!isHard(state.current);$('home-challenge').hidden=complete||!isHard(state.current);$('home-play').classList.toggle('hard-level',!complete&&isHard(state.current));
+ $('hard-badge').hidden=!isHard(state.current,levelFor(state).version);$('home-challenge').hidden=complete||!isHard(state.current,levelFor(state).version);$('home-play').classList.toggle('hard-level',!complete&&isHard(state.current,levelFor(state).version));
  scene.lockedExtra=false;scene.goal=goalFor(state);scene.slots=displaySlots(state);scene.setBoard(a.board);scene.symbols=state.settings.symbols;scene.light=theme.light;audio.setEnabled(state.settings.sound);
  document.body.classList.toggle('packed-board',displaySlots(state)>=10);document.body.classList.toggle('pouring',scene.busy);document.body.classList.toggle('dense-board',displaySlots(state)>10);document.body.classList.toggle('goal-board',goalList(goalFor(state)).length>0);document.body.classList.toggle('light',theme.light);document.body.classList.toggle('finished',finished);
  $('level-title').innerHTML=`<span>Уровень</span> <strong>${stageNumber(state.current)}</strong>`;$('moves').textContent=`Ходов: ${playerMoves(a)}`;
@@ -307,7 +307,7 @@ function completeEntry(){
 function activateGame(reason='resume'){
  if(!scene.ready){entryRequest=reason;atHome=true;dialog.close();parkControls();blockers.delete('dialog');block('home',true);return;}
  entryRequest=undefined;atHome=false;dialog.close();parkControls();blockers.delete('dialog');blockers.delete('home');
- audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();
+ audio.block(blockers.size>0);paint();scene.reveal();analytics.boot('board');checkPosition();message(guidance());$('settings').focus({preventScroll:true});$('hard-badge').classList.remove('challenge-enter');if(isHard(state.current,levelFor(state).version)){void $('hard-badge').offsetWidth;$('hard-badge').classList.add('challenge-enter');}syncLoop();syncActive();if(stageNumber(state.current)>2)ads.prepare();
  // Repainting the same attempt after help is not a new session or a resume.
  if(reason!=='assist'){
   resumedAwaitingMove=!!playerMoves(attempt(state));
@@ -728,8 +728,8 @@ function menu(){
   previous.disabled=page===0;next.disabled=page===pages-1;
   grid.setAttribute('aria-label','Уровни '+jump.options[page].text);
   campaign.slice(page*pageSize,(page+1)*pageSize).forEach(i=>{
-   const l=levels[i],b=document.createElement('button'),done=completed.has(l.id);
-   const current=i===focus,available=levelAvailable(state,i),hard=available&&isHard(i);
+   const l=mapLevel(state,i),b=document.createElement('button'),done=completed.has(l.id);
+   const current=i===focus,available=levelAvailable(state,i),hard=available&&isHard(i,l.version);
    b.type='button';b.dataset.level=l.id;b.disabled=!available;
    b.classList.add('gel-button');b.classList.toggle('completed',done);b.textContent=String(stageNumber(i));
    if(current){b.classList.add('gel-primary');b.setAttribute('aria-current','step');}

@@ -1,6 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {campaign} from '../../src/core/campaign';
-import {attempt,fresh,levels,levelKey,type Save} from '../../src/core/session';
+import {guideAttempt} from '../guide-fixtures';
+import {attempt,fresh,levels,levelKey,levelFor,replay,mapLevel,type Save} from '../../src/core/session';
 
 function cleared(missing?:number){
  const save=fresh();
@@ -65,4 +66,21 @@ test('perfect campaign has one route to the map and returns cleanly to the menu'
  await page.getByRole('button',{name:'В главное меню',exact:true}).click();
  await expect(page.locator('dialog')).toBeHidden();
  await expect(page.locator('#home-play')).toBeVisible();
+});
+
+test('the accessible map describes the actual old board until that attempt ends',async({page})=>{
+ const save=guideAttempt('water-146@1');
+ save.campaignVersion=2;
+ const l=levelFor(save);
+ save.attempts['water-146@1']=replay(l,l.witness.slice(0,1),false);
+ await load(page,save);
+ await page.locator('#home-levels').click();
+ const tile=page.locator('[data-level="water-146"]');
+ await expect(tile).toHaveAccessibleName(/^Уровень 147/);
+ await expect(tile).not.toHaveAccessibleName(/большая бутылка/);
+ await tile.click();
+ await expect(page.locator('#moves')).toHaveText('Ходов: 1');
+ expect(mapLevel(save,145).goal).toBeUndefined();
+ save.attempts['water-146@1']=replay(l,l.witness,false);
+ expect(mapLevel(save,145).goal).toBeDefined();
 });

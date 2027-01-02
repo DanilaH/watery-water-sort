@@ -104,7 +104,7 @@ async function run() {
     await wait(() => !document.querySelector('.mixing48, .shuffle-veil') && !document.getElementById('undo').disabled);
     const changed = await save();
     assert.equal(changed.wallet.shuffles, next.wallet.shuffles - 1);
-    assert.notDeepEqual(changed.attempts['water-002@1'].board, next.attempts['water-002@1'].board);
+    assert.notDeepEqual(changed.attempts['water-002@2'].board, next.attempts['water-002@2'].board);
     await page.reload();
     await wait(() => document.body.hasAttribute('data-app-ready'));
     await tap('#home-play');
