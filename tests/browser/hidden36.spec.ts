@@ -1,5 +1,5 @@
 import previous from '../../src/core/levels-v47.json' with {type:'json'};
-import {hint48,home48,restart48} from './navigation';
+import {finishSeeded,hint48,home48,restart48} from './navigation';
 import legacy from '../../src/core/levels-v1.json' with {type:'json'};
 import {goalStart,playerMoves} from '../../src/core/goalStart';
 import {startingBoard} from './navigation';
@@ -50,7 +50,7 @@ test('a proved hint only points to tubes and never uncovers the hidden layers',a
 });
 
 test('learned route restarts with no question marks and uses worker hints',async({page})=>{
- await open(page,34,levels[34].witness.length);await restart48(page);await page.getByRole('button',{name:'Начать заново',exact:true}).click();expect(hasUnknown(knowledgeFor(await saved(page)))).toBe(false);expect(await questions(page)).toBe(0);await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');
+ await open(page,34,levels[34].witness.length-1);await finishSeeded(page,levels[34].witness.at(-1)!);await restart48(page);await page.getByRole('button',{name:'Начать заново',exact:true}).click();expect(hasUnknown(knowledgeFor(await saved(page)))).toBe(false);expect(await questions(page)).toBe(0);await hint48(page);await expect(page.locator('#status')).toContainText('Перелей');
 });
 
 for(const [width,height]of [[320,480],[390,844],[568,320]])for(const index of [38,39])test(`hidden combination ${index+1} wins and reselects at ${width}x${height}`,async({page})=>{

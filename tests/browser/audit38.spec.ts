@@ -1,5 +1,5 @@
 import {stageNumber} from '../../src/core/campaign';
-import {hint48,home48} from './navigation';
+import {finishSeeded,hint48,home48} from './navigation';
 import legacy from '../../src/core/levels-v1.json' with {type:'json'};
 import {mockReward} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
@@ -50,7 +50,7 @@ test('repeated home/settings cycles retain one canvas and bounded pools',async({
 });
 
 test('covered victory letter/star/button animations freeze without changing the recorded result',async({page})=>{
- await open(page,0,levels[0].witness.length);await page.waitForTimeout(600);const before=await saved(page);await page.locator('#settings').click();const state=await page.locator('#continue').evaluate(e=>getComputedStyle(e).animationPlayState);expect(state).toBe('paused');await page.waitForTimeout(150);expect(await saved(page)).toEqual(before);await page.getByRole('button',{name:'Закрыть',exact:true}).click();expect(await page.locator('#continue').evaluate(e=>getComputedStyle(e).animationPlayState)).toBe('running');
+ await open(page,0,levels[0].witness.length-1);await finishSeeded(page,levels[0].witness.at(-1)!);await page.waitForTimeout(600);const before=await saved(page);await page.locator('#settings').click();const state=await page.locator('#continue').evaluate(e=>getComputedStyle(e).animationPlayState);expect(state).toBe('paused');await page.waitForTimeout(150);expect(await saved(page)).toEqual(before);await page.getByRole('button',{name:'Закрыть',exact:true}).click();expect(await page.locator('#continue').evaluate(e=>getComputedStyle(e).animationPlayState)).toBe('running');
 });
 
 test('all campaign role layouts reuse bounded glass/label pools and keep one live input listener',async({page})=>{

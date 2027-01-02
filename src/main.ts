@@ -112,7 +112,9 @@ function checkPosition(){
    if(!blockers.size&&!scene.busy&&stallKey()===key){paint();message(guidance());}
   };
   probe.onerror=e=>{e.preventDefault();if(stallWorker===probe)cancelStall();};
-  stallTimer=window.setTimeout(()=>{if(stallWorker===probe)cancelStall();},1000);
+  // Startup can take over a second in a cold WebView. Allow time to load
+  // the worker separately from its 450 ms search budget. Input stays live.
+  stallTimer=window.setTimeout(()=>{if(stallWorker===probe)cancelStall();},3500);
   probe.postMessage({board:attempt(state).board,rules:goalFor(state)});
  }catch{cancelStall();}
 }

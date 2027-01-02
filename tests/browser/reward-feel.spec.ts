@@ -1,4 +1,4 @@
-import {restart48} from './navigation';
+import {openLevels,levelButton} from './navigation';
 import {test,expect,type Page} from '@playwright/test';
 import {fresh,levels,moved,levelKey} from '../../src/core/session';
 import {layout} from '../../src/game/geometry';
@@ -45,12 +45,12 @@ test('saved best result precedes cosmetic collection; replay and reload cannot f
  expect(totalStars(saved)).toBe(3);expect(saved.best[levelKey(0)].history).toHaveLength(3);expect(saved.wallet.coins).toBe(30);
  await expect.poll(()=>page.evaluate(()=>(window as any).arrivals.length)).toBe(1);
  await expect(page.locator('#star-total')).toHaveText('3');
- await page.reload();await page.locator('#home-play').click();await expect(page.locator('#earned-stars')).toHaveText('★★★');
+ await page.reload();await expect(page.locator('#home-star-total')).toHaveText('3');await expect(page.locator('#home-play')).toHaveText('Играть · уровень 2');
  await page.waitForTimeout(1900);await expect(page.locator('.star-flight')).toHaveCount(0);
- await restart48(page);await page.getByRole('button',{name:'Начать заново',exact:true}).click();
+ await openLevels(page);await expect(levelButton(page,0).locator('.map-star[data-filled=true]')).toHaveCount(3);await levelButton(page,0).click();await expect(page.locator('#hint')).toBeEnabled();
  const b=(await page.locator('#board canvas').boundingBox())!,ps=layout(b.width,b.height,4);
  for(const m of levels[0].witness){for(const i of [m.from,m.to])await page.mouse.click(b.x+ps[i].x,b.y+ps[i].y+ps[i].h/2);if(m!==levels[0].witness.at(-1))await expect(page.locator('#hint')).toBeEnabled();}
- await expect(page.locator('#continue')).toBeVisible();await page.waitForTimeout(1800);
+ await expect(page.locator('#continue')).toBeVisible();await expect(page.locator('#earned-stars')).toHaveText('★★★');await expect(page.locator('#coins')).toHaveText('30');await page.waitForTimeout(1800);
  await expect(page.locator('.star-flight')).toHaveCount(0);await expect(page.locator('#star-total')).toHaveText('3');
 });
 test('stars stay in place and only coins travel to the visible wallet with two final impacts',async({page})=>{

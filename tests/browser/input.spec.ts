@@ -41,7 +41,7 @@ for(const fast of [false,true])test('six taps keep both confirmed pours and awar
  await page.clock.resume();await expect(page.locator('#continue')).toBeVisible();
  expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[0,2],[1,0],[1,2]]);
  await expect(page.locator('#coins')).toHaveText('30');
- await reloadGame(page);await expect(page.locator('#continue')).toBeVisible();
+ await reloadGame(page);await expect(page.locator('#level-title')).toHaveText('Уровень 2');await expect(page.locator('#continue')).toBeHidden();
  await expect(page.locator('#coins')).toHaveText('30');
 });
 
@@ -97,7 +97,7 @@ test('a queued winning move completes once and remains actionable after reload',
  const first=levels[0].witness[0];await tap(page,first.from);await tap(page,first.to);await expect(page.locator('#hint')).toBeEnabled();await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
  for(const m of levels[0].witness.slice(1)){await tap(page,m.from);await tap(page,m.to);}
  await expect(page.locator('#status')).toContainText('Следующий ход выбран');await expect(page.locator('#continue')).not.toBeVisible();await advanceFrames(page,'queuedWinScene',3000);await page.clock.resume();await expect(page.locator('#continue')).toBeVisible();expect(await history(page)).toHaveLength(3);expect(await page.evaluate(()=>(window as any).__wins)).toBe(1);
- await reloadGame(page);await page.locator('canvas').waitFor();await expect(page.locator('#continue')).toBeVisible();await page.locator('#continue').click({force:true});await expect(page.locator('#level-title')).toHaveText('Уровень 2');
+ await page.reload();await expect(page.locator('#home-play')).toHaveText('Играть · уровень 2');await resumeGame(page);await expect(page.locator('#hint')).toBeEnabled();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
 });
 
 test('switching a full incompatible source emits only the selection cue',async({page})=>{

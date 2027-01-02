@@ -1,8 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {attempt,fresh,levelKey,levels,moved,type Save} from '../../src/core/session';
-import {settleEconomy} from '../../src/core/economy';
 import type {GameEvent} from '../../src/platform/analytics';
-import {levelButton,startGame,reloadGame} from './navigation';
+import {finishSeeded,levelButton,startGame,reloadGame} from './navigation';
 
 const saved=(page:Page):Promise<Save>=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
 
@@ -45,14 +44,15 @@ test('Next after replaying level 1 resumes the three saved moves of level 2, inc
 
 test('a failed Next preserves the win and emits no departure before a successful retry',async({page})=>{
  await page.setViewportSize({width:390,height:844});
- const win=settleEconomy(levels[0].witness.reduce((s,m)=>moved(s,m),fresh()));
- await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),win);
+ const beforeWin=levels[0].witness.slice(0,-1).reduce((s,m)=>moved(s,m),fresh());
+ await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),beforeWin);
  await page.route('**/src/main.ts',async route=>{
   const response=await route.fetch();
   await route.fulfill({response,body:(await response.text())+'\nwindow.saveEvents=analytics.recent;'});
  });
  const events=():Promise<GameEvent[]>=>page.evaluate(()=>(window as any).saveEvents);
- await startGame(page);
+ await startGame(page);await finishSeeded(page,levels[0].witness.at(-1)!);
+ const win=await saved(page);expect(win.wallet!.coins).toBe(30);expect(win.completed).toEqual([levels[0].id]);
  await page.evaluate(()=>{
   const write=Storage.prototype.setItem;
   Storage.prototype.setItem=function(k,v){

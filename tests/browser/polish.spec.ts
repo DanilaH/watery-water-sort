@@ -18,7 +18,7 @@ for(const manual of [false,true])test(`retina rendering preserves logical hit te
 test('victory remains actionable after final-move rotation and reload',async({page})=>{
  await page.setViewportSize({width:390,height:844});await start(page);
  for(const m of levels[0].witness.slice(0,2)){await tap(page,m.from);await tap(page,m.to);await page.waitForTimeout(620);}
- const m=levels[0].witness[2];await tap(page,m.from);await tap(page,m.to);await page.setViewportSize({width:844,height:390});await expect(page.locator('#continue')).toBeVisible();await reloadGame(page);await expect(page.locator('#continue')).toBeVisible();await page.locator('#continue').click();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
+ const m=levels[0].witness[2];await tap(page,m.from);await tap(page,m.to);await page.setViewportSize({width:844,height:390});await expect(page.locator('#continue')).toBeVisible();await page.reload();await expect(page.locator('#home-play')).toHaveText('Играть · уровень 2');await resumeGame(page);await expect(page.locator('#continue')).toBeHidden();await expect(page.locator('#level-title')).toHaveText('Уровень 2');
 });
 test('blank tap cancels the queued move',async({page})=>{
  await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});await start(page);await page.clock.pauseAt(new Date('2026-01-01T00:00:10Z'));await tap(page,1);await tap(page,3);await tap(page,0);await tap(page,2);await expect(page.locator('#status')).toContainText('Следующий ход');
