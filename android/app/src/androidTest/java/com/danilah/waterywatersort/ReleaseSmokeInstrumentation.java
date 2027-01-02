@@ -177,11 +177,14 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             runOnMainSync(previous::finish);
             waitForIdleSync();
             MainActivity fresh = launch();
-            waitFor(fresh, "document.body?.hasAttribute('data-app-ready') && document.querySelector('#startup-retry').hidden && document.querySelector('#home-play')?.textContent === 'Продолжить'");
+            waitFor(fresh, "document.body?.hasAttribute('data-app-ready') && document.querySelector('#startup-retry').hidden && document.querySelector('#home-play')?.textContent === 'Играть · уровень 2'");
             assertEquals(saved, js(fresh, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
+            waitFor(fresh, "document.querySelector('#home-summary').textContent==='Пройдено 1 из 500' && document.querySelector('#home-coins').textContent==='30' && document.querySelector('#home-star-total').textContent==='3'");
+            screenshot(fresh, "victory-return");
             // Inspect the shipped map, without granting any progress to this profile.
             js(fresh, "document.getElementById('home-levels').click()");
             waitFor(fresh, "document.querySelectorAll('.map-pages option').length===10 && document.querySelectorAll('.levels button').length===50");
+            waitFor(fresh, "document.querySelector('.levels button[aria-current=step]')?.dataset.level==='water-002'");
             js(fresh, "document.querySelector('.map-pages button:last-child').click()");
             waitFor(fresh, "document.querySelector('.levels button')?.dataset.level==='water-053'");
             js(fresh, "(()=>{const sel=document.querySelector('.map-pages select');sel.value='9';sel.dispatchEvent(new Event('change'));})()");
