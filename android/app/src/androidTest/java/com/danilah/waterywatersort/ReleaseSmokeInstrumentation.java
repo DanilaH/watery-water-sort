@@ -23,7 +23,18 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
         catch (Throwable error) { android.util.Log.e("ReleaseSmoke", "Smoke failed", error); results.putString("stream", android.util.Log.getStackTraceString(error)); finish(android.app.Activity.RESULT_CANCELED, results); }
     }
     private MainActivity launch() { return (MainActivity) startActivitySync(new android.content.Intent(getTargetContext(), MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); }
-    private void screenshot(String name) throws Exception {
+    private void screenshot(MainActivity activity, String name) throws Exception {
+        // The DOM can already be interactive while the GPU still shows the last page.
+        CountDownLatch drawn = new CountDownLatch(1);
+        runOnMainSync(() -> {
+            WebView web = webView(activity.getWindow().getDecorView());
+            web.postVisualStateCallback(1L, new WebView.VisualStateCallback() {
+                @Override public void onComplete(long id) {
+                    web.postOnAnimation(() -> web.postOnAnimation(drawn::countDown));
+                }
+            });
+        });
+        assertTrue("WebView did not draw " + name, drawn.await(15, TimeUnit.SECONDS));
         android.app.Instrumentation instrumentation = this;
         Bitmap image = instrumentation.getUiAutomation().takeScreenshot();
         assertNotNull("Screenshot unavailable", image);
@@ -123,16 +134,16 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
     private void smoke() throws Exception {
         MainActivity activity = launch();
         try {
-            waitFor(activity, "document.body && !document.body.hasAttribute('data-booting') && document.querySelector('#home-play')");
-            screenshot("home");
+            waitFor(activity, "document.body?.hasAttribute('data-app-ready') && document.querySelector('#startup-retry').hidden && document.querySelector('#home-play')");
+            screenshot(activity, "home");
             js(activity, "document.querySelector('#home-play').click()");
             waitFor(activity, "!document.body.classList.contains('home') && document.querySelector('canvas')?.width > 0");
-            screenshot("game");
+            screenshot(activity, "game");
             js(activity, "document.querySelector('#settings').click()");
             waitFor(activity, "document.querySelector('#dialog[open] .pause-preferences')");
             js(activity, "document.querySelector('.pause-preferences').click()");
             waitFor(activity, "document.querySelectorAll('.setting input').length === 4");
-            screenshot("settings");
+            screenshot(activity, "settings");
             // Settings handlers must still save through the production WebView origin.
             js(activity, "document.querySelector('.setting input').click()");
             String saved = js(activity, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound");
@@ -151,7 +162,7 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             try (java.io.InputStream out = new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand("am start -n com.danilah.waterywatersort/.MainActivity"))) { out.readAllBytes(); }
             waitFor(activity, "!document.body.hasAttribute('data-booting') && !document.querySelector('#dialog').open");
             assertEquals(saved, js(activity, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
-            screenshot("resumed");
+            screenshot(activity, "resumed");
             semanticPour(activity,2,4,1);
             accessibleClick("Отмена");
             waitFor(activity,"document.querySelector('#moves').textContent==='Ходов: 0' && !document.body.classList.contains('pouring')");
@@ -162,7 +173,7 @@ public class ReleaseSmokeInstrumentation extends android.app.Instrumentation {
             runOnMainSync(previous::finish);
             waitForIdleSync();
             MainActivity fresh = launch();
-            waitFor(fresh, "document.body && !document.body.hasAttribute('data-booting') && document.querySelector('#home-play')?.textContent === 'Продолжить'");
+            waitFor(fresh, "document.body?.hasAttribute('data-app-ready') && document.querySelector('#startup-retry').hidden && document.querySelector('#home-play')?.textContent === 'Продолжить'");
             assertEquals(saved, js(fresh, "JSON.parse(localStorage.getItem('water-sort-v1')).settings.sound"));
             // This asset exists only in the optimized validation test APK.
             if (java.util.Arrays.asList(getContext().getAssets().list("qa61")).contains("profile.js")) {

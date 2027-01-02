@@ -32,6 +32,12 @@
     previousDialog = document.querySelector('dialog[open]');
     if (previousDialog) previousDialog.close();
     document.body.removeAttribute('inert');
+    // The foreground deadline can expire while the WebView is still painting.
+    // Keep the late-frame recovery path, and reserve the error for actual failures.
+    if (failureReason === 'timeout') {
+      retry.querySelector('p').textContent = 'Игра загружается дольше обычного. Можно ещё подождать.';
+      retry.querySelector('button').textContent = 'Повторить запуск';
+    }
     retry.hidden = false;
     var button = retry.querySelector('button');
     button.onclick = function () {
@@ -47,6 +53,7 @@
     if (finished) return;
     stop();
     failed = true;
+    failureReason = reason;
     report('failed', reason);
     document.addEventListener('readystatechange', showRetry);
     showRetry();

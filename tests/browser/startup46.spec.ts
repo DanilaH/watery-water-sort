@@ -40,6 +40,7 @@ test('a missing entry module exposes a working retry without touching either sav
  await page.route(entry,route=>route.abort(),{times:1});
  await page.goto('/');
  await expect(page.locator('html')).toHaveAttribute('data-water-startup','failed:script');
+ await expect(page.locator('#startup-retry p')).toHaveText('Не удалось запустить игру');
  await expect(page.locator('#startup-retry button')).toBeVisible();
  await expect(page.locator('body')).not.toHaveAttribute('data-app-ready','');
  const data=await page.evaluate(()=>{
@@ -66,6 +67,8 @@ test('menu reveal does not claim a rendered scene and a late frame recovers the 
   await page.clock.fastForward(12001);
   await expect(page.locator('#startup-retry button')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-water-startup','failed:timeout');
+  await expect(page.locator('#startup-retry p')).toHaveText('Игра загружается дольше обычного. Можно ещё подождать.');
+  await expect(page.locator('#startup-retry button')).toHaveText('Повторить запуск');
  }finally{release();}
  await expect(page.locator('body')).toHaveAttribute('data-app-ready','');
  await expect(page.locator('html')).toHaveAttribute('data-water-startup','first_frame');
