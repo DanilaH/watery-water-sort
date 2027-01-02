@@ -26,8 +26,8 @@ test('saved legacy games, records and coin awards survive loading unchanged',()=
 });
 test('Undo stops at setup, restarts retain the buffer and setup metadata cannot forge a path',()=>{
  const s=seededRestart(expanded({...fresh(),current:12})),m=moves(attempt(s).board,goalFor(s))[0],next=moved(s,m);
- expect(playerMoves(attempt(next))).toBe(1);// Undo restores the exact puzzle, while the first-move analytics mark survives.
- const restored={...attempt(s),madeMove:true};expect(attempt(undone(next))).toEqual(restored);expect(attempt(undone(undone(next)))).toEqual(restored);expect(attempt(seededRestart(next)).extra).toBe(true);
+ expect(playerMoves(attempt(next))).toBe(1);// Undo restores the puzzle, while the first move and colour marks survive.
+ const restored={...attempt(s),madeMove:true,madeColor:true};expect(attempt(undone(next))).toEqual(restored);expect(attempt(undone(undone(next)))).toEqual(restored);expect(attempt(seededRestart(next)).extra).toBe(true);
  for(const value of [-1,0,2,1.5,999]){const bad=structuredClone(s);attempt(bad).setup=value;expect(validSave(bad)).toBe(false);}
  const bad=structuredClone(s);attempt(bad).history=[];expect(validSave(bad)).toBe(false);
 });

@@ -14,7 +14,7 @@ test('a resumed cyclic dead board shows help before any pour and leaves the play
  await page.setViewportSize({width:360,height:800});
  await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),s);
  await page.goto('/');await page.locator('#home-play').click();
- await expect(page.locator('#status')).toContainText('Решения нет');
+ await expect(page.locator('#status')).toHaveText('Так цвета не собрать');
  await expect(page.locator('#hint')).toHaveClass(/rescue-highlight/);
  await expect(page.locator('.boosters .rescue-highlight')).toHaveCount(1);
  expect((await page.locator('#notice').boundingBox())!.y+(await page.locator('#notice').boundingBox())!.height).toBeLessThan((await page.locator('#shuffle').boundingBox())!.y);
@@ -78,7 +78,7 @@ test('the first losing pour warns even when legal pours remain',async({page})=>{
  const canvas=page.locator('#board canvas');await expect(canvas).toBeVisible();await page.waitForTimeout(300);
  const b=(await canvas.boundingBox())!,p=layout(b.width,b.height,l.initial.length);
  for(const i of [1,3])await page.mouse.click(b.x+p[i].x,b.y+p[i].y+p[i].h/2);
- await expect(page.locator('#status')).toContainText('Решения нет');
+ await expect(page.locator('#status')).toHaveText('Так цвета не собрать');
  await expect(page.locator('#moves')).toHaveText('Ходов: 1');
  const a=attempt(await page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!)));
  expect(moves(a.board).length).toBeGreaterThan(0);

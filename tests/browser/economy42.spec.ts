@@ -54,7 +54,7 @@ test('rapid reward clicks keep one request active and the game blocked until it 
 });
 
 test('earned coins retry a failed game save without requesting a second advertisement',async({page})=>{
- const s={...fresh(),current:2};s.wallet!.hints=0;await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return []}async ack(){}async cancel(){}async request(level){window.calls42=(window.calls42||0)+1;const set=Storage.prototype.setItem;window.restore42=()=>Storage.prototype.setItem=set;Storage.prototype.setItem=function(k,v){if(k.startsWith('water-sort-v1'))throw Error('Full');return set.call(this,k,v)};return {status:'rewarded',receipt:{token:'save-retry-coins',level}}}}`}));await open(page,s);await hint48(page);await coinButton(page).click();await expect(page.locator('.dialog-body')).toContainText('ожидает сохранения');expect((await saved(page)).wallet!.coins).toBe(0);await page.evaluate(()=>(window as any).restore42());await coinButton(page).click();await expect(page.getByRole('heading',{name:'3 подсказки хода',exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as any).calls42)).toBe(1);expect((await saved(page)).wallet!.receipts).toEqual(['save-retry-coins']);
+ const s={...fresh(),current:2};s.wallet!.hints=0;await page.route('**/src/platform/rewarded.ts',r=>r.fulfill({contentType:'application/javascript',body:`export class Rewarded{async pending(){return []}async ack(){}async cancel(){}async request(level){window.calls42=(window.calls42||0)+1;const set=Storage.prototype.setItem;window.restore42=()=>Storage.prototype.setItem=set;Storage.prototype.setItem=function(k,v){if(k.startsWith('water-sort-v1'))throw Error('Full');return set.call(this,k,v)};return {status:'rewarded',receipt:{token:'save-retry-coins',level}}}}`}));await open(page,s);await hint48(page);await coinButton(page).click();await expect(page.locator('.dialog-body')).toContainText('ожидает сохранения');expect((await saved(page)).wallet!.coins).toBe(0);await page.evaluate(()=>(window as any).restore42());await page.getByRole('button',{name:'Сохранить награду',exact:true}).click();await expect(page.getByRole('heading',{name:'3 подсказки хода',exact:true})).toBeVisible();expect(await page.evaluate(()=>(window as any).calls42)).toBe(1);expect((await saved(page)).wallet!.receipts).toEqual(['save-retry-coins']);
 });
 
 test('a pending receipt query never blocks Next; late receipts use the new level and all reach ack',async({page})=>{
@@ -102,6 +102,8 @@ test('a late earned event reconciles a closed offer once and retries only a reje
  const earn=()=>page.evaluate(()=>{const w=window as any;w.emit61(w.receipt61);w.emit61(w.receipt61);});
  await earn();await expect(page.locator('.shop-balance strong')).toHaveText('80');
  await expect(page.locator('.dialog-body')).toContainText('+80 монет начислено');
+ await expect(page.locator('.coin-offer-after')).toHaveCount(0);
+ await expect(page.locator('.dialog-actions button')).toHaveText(['Готово']);
  await page.locator('.dialog-close').click();await expect(page.locator('body')).toHaveAttribute('data-game-paused','false');
  await expect.poll(()=>page.evaluate(()=>(window as any).acks61)).toEqual([['late-reward',80],['late-reward',80]]);
  await earn();expect((await saved(page)).wallet).toMatchObject({coins:80,receipts:['late-reward']});
@@ -119,6 +121,8 @@ test('a premature cancel remains usable if rewarded show returns without any SDK
  const cancel=page.getByRole('button',{name:'Отменить',exact:true});await cancel.click();
  await expect(cancel).toBeEnabled();await page.evaluate(()=>(window as any).canReturn61=true);await cancel.click();
  await expect(page.locator('.dialog-body')).toContainText('Монеты не начислены');
+ await expect(page.locator('.dialog-actions button')).toHaveText(['Готово']);
+ await expect(page.locator('.shop-balance strong')).toHaveText('0');
  await page.locator('.dialog-close').click();await expect(page.locator('body')).toHaveAttribute('data-game-paused','false');
  expect(await page.evaluate(()=>(window as any).requests61)).toBe(1);expect((await saved(page)).wallet!.coins).toBe(0);
 });

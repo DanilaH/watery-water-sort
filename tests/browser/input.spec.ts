@@ -21,8 +21,45 @@ for(const fast of [false,true])test(`queues a next move into the source of the c
  const state=initial();state.settings.fast=fast;await openFrozen(page,state);await queueFirstChain(page);expect(await history(page)).toHaveLength(1);await page.clock.resume();await expect.poll(async()=>(await history(page)).length).toBe(2);await expect(page.locator('#hint')).toBeEnabled();expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[0,2],[1,0]]);
 });
 
-test('replacement can use the recipient of the current pour as its next source',async({page})=>{
- await openFrozen(page);await queueFirstChain(page);await tap(page,2);await expect(page.locator('#status')).toContainText('выбери цель');await tap(page,3);expect(await history(page)).toHaveLength(1);await page.clock.resume();await expect.poll(async()=>(await history(page)).length).toBe(2);await expect(page.locator('#hint')).toBeEnabled();expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[0,2],[2,3]]);
+test('a new pair can use the current recipient without replacing a confirmed move',async({page})=>{
+ await openFrozen(page);await queueFirstChain(page);await tap(page,2);
+ await expect(page.locator('#status')).toContainText('выбери цель');await tap(page,3);
+ expect(await history(page)).toHaveLength(1);await page.clock.resume();
+ await expect.poll(async()=>(await history(page)).length).toBe(3);
+ await expect(page.locator('#hint')).toBeEnabled();
+ expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[0,2],[1,0],[2,3]]);
+});
+
+for(const fast of [false,true])test('six taps keep both confirmed pours and award one win, fast='+fast,async({page})=>{
+ const state=initial();state.settings.fast=fast;
+ await openFrozen(page,state);await queueFirstChain(page);
+ await tap(page,1);await tap(page,2);
+ await expect(page.locator('#status')).toContainText('Два хода выбраны');
+ // Another pair while full cannot overwrite the acknowledged inputs.
+ await tap(page,0);await tap(page,3);
+ expect(await history(page)).toHaveLength(1);
+ await page.clock.resume();await expect(page.locator('#continue')).toBeVisible();
+ expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[0,2],[1,0],[1,2]]);
+ await expect(page.locator('#coins')).toHaveText('30');
+ await reloadGame(page);await expect(page.locator('#continue')).toBeVisible();
+ await expect(page.locator('#coins')).toHaveText('30');
+});
+
+test('third source survives dequeue and can finish the level',async({page})=>{
+ await openFrozen(page);await queueFirstChain(page);await tap(page,1);
+ await page.clock.resume();await expect(page.locator('#hint')).toBeEnabled();
+ await expect(page.locator('[data-tube="1"]')).toHaveAttribute('aria-pressed','true');
+ await tap(page,2);await expect(page.locator('#continue')).toBeVisible();
+ expect(await history(page)).toHaveLength(3);
+});
+
+test('a deliberate background tap cancels the entire pending chain',async({page})=>{
+ await openFrozen(page);await queueFirstChain(page);await tap(page,1);await tap(page,2);
+ const b=(await page.locator('#board canvas').boundingBox())!;
+ await page.mouse.click(b.x+3,b.y+b.height-4);
+ await page.clock.resume();await expect(page.locator('#hint')).toBeEnabled();
+ expect(await history(page)).toHaveLength(1);
+ await expect(page.locator('[data-tube][aria-pressed=true]')).toHaveCount(0);
 });
 
 test('a half-selected next move survives the end of the current animation',async({page})=>{
@@ -88,8 +125,11 @@ for(const dense of [false,true])test(`queue badge belongs to its source (${dense
  for(const m of [first,next]){await click(m.from);await click(m.to);}
  await expect(page.locator('#status')).toContainText('Следующий ход выбран');
  await page.mouse.click(b.x+ps[next.from].x,b.y+ps[next.from].y-15);
- await expect(page.locator('#status')).toContainText('Следующий ход:');
- await click(next.to);await page.clock.resume();await expect.poll(async()=>(await history(page)).length).toBe(2);
+ // Tapping the marker can only select the projected source if it still has
+ // liquid. The previously confirmed pair must survive in either case.
+ const left=levels[state.current].initial[next.from].length+(first.to===next.from?first.amount:0)-(first.from===next.from?first.amount:0)-next.amount;
+ if(left>0)await expect(page.locator('[data-tube="'+next.from+'"]')).toHaveAttribute('aria-pressed','true');
+ await page.clock.resume();await expect.poll(async()=>(await history(page)).length).toBe(2);
  expect((await history(page)).map(m=>[m.from,m.to])).toEqual([[first.from,first.to],[next.from,next.to]]);
 });
 
@@ -106,4 +146,22 @@ test('modal actions keep 48px targets and all settings stay reachable',async({pa
  await page.setViewportSize({width:568,height:320});await open(page);await page.locator('#settings').click();
  const button=page.getByRole('button',{name:'Закрыть',exact:true});expect((await button.boundingBox())!.height+0.001).toBeGreaterThanOrEqual(48);
  await page.locator('dialog').getByRole('button',{name:'Настройки',exact:true}).click();const theme=page.getByRole('button',{name:'Лёд',exact:true});await theme.scrollIntoViewIfNeeded();await theme.click();await expect(page.locator('body')).toHaveClass(/light/);await page.getByRole('button',{name:'Назад',exact:true}).click();await button.click();await expect(page.locator('dialog')).not.toBeVisible();
+});
+
+test('first colour event fires only once across undo and re-seal',async({page})=>{
+ await open(page);
+ await page.evaluate(async()=>{
+  const path='/src/platform/analytics.ts',m=await import(path),emit=m.Analytics.prototype.emit;
+  (window as any).colourEvents=[];
+  m.Analytics.prototype.emit=function(name:string,data:unknown){
+   if(name==='attempt_first_color')(window as any).colourEvents.push(data);
+   return emit.call(this,name,data);
+  };
+ });
+ for(const [a,b] of [[0,2],[1,0]]){
+  await tap(page,a);await tap(page,b);await expect(page.locator('#hint')).toBeEnabled();
+ }
+ await page.locator('#undo').click();await expect(page.locator('#hint')).toBeEnabled();
+ await tap(page,1);await tap(page,0);await expect(page.locator('#hint')).toBeEnabled();
+ expect(await page.evaluate(()=>(window as any).colourEvents)).toEqual([expect.objectContaining({stage:1,moves:2,reason:'manual'})]);
 });

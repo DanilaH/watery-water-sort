@@ -1,0 +1,34 @@
+/* Give the action a separate touch target without pushing the board around. */
+#notice #status { text-wrap:balance }
+body:not(.finished) #app #notice.is-stuck {
+ background:#151f31;
+ border:1px solid #ffc96d;
+ border-radius:16px;
+ padding:3px;
+ gap:4px;
+}
+body:not(.finished) #app #notice.is-stuck #status:not(:empty) {
+ min-width:0;
+ padding:3px 7px;
+ color:#fff6dc;
+ background:none;
+ border:0;
+ box-shadow:none;
+}
+#notice.is-stuck #notice-help:not([hidden]) {
+ min-height:48px;
+ flex-shrink:0;
+ padding:4px 10px;
+ color:#412a09;
+ border:1px solid #fff0b4;
+ border-radius:12px;
+ background:linear-gradient(#ffe685,#ffc44d);
+ font-weight:650;
+ text-shadow:none;
+}
+#notice.is-stuck #notice-help:active { background:#f8bd3b }
+@media (max-width:350px),(max-height:500px) {
+ #notice { bottom:6px; max-width:100% }
+ body:not(.finished) #app #notice #status:not(:empty) { padding:6px 9px; font-size:12px; line-height:1.25 }
+ #notice.is-stuck #notice-help:not([hidden]) { padding:4px 7px }
+}

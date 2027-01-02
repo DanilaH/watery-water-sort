@@ -1,5 +1,6 @@
 import {lastItem} from '../compat';
 import Phaser from 'phaser';
+import {PendingPours} from './PendingPours';
 import type {KnowledgeView} from '../core/knowledge';
 import {drawIce} from './Ice';
 import {VictoryOverlay} from './VictoryOverlay';
@@ -43,7 +44,9 @@ export class WaterScene extends Phaser.Scene {
   iceHeld:number|null=null;private iceRelease?:{index:number;start:number};
   frozen(i:number){return isFrozen(this.goal,i)||this.iceHeld===i;}
   thaw(index:number){this.iceHeld=null;this.iceRelease={index,start:performance.now()};this.land(index,2);this.bodyImpulse(index,30);this.previousSignature='';}
-  goal?:Goals;lockedExtra=false;slots=5;board:Board=[];selected:number|null=null;hintMove:Move|null=null;queuedMove:Move|null=null;symbols=false;light=false;reduced=false;
+  goal?:Goals;lockedExtra=false;slots=5;board:Board=[];selected:number|null=null;hintMove:Move|null=null;readonly pending=new PendingPours();
+  private get queuedMove(){return this.pending.first;}
+  symbols=false;light=false;reduced=false;
   private knowledge?:KnowledgeView;
   private known=new Set<number>();
   private reveals=new Map<number,number>();
@@ -373,13 +376,26 @@ export class WaterScene extends Phaser.Scene {
     for(let i=0;i<this.board.length;i++){
       if(f&&i===f.from)continue;
       const r={...poses[i]},chosen=(this.selected===i||this.hintMove?.from===i)&&!goalAt(this.goal,i);
-      const target=!this.queuedMove&&(this.selected!==null&&!!moveFor(this.board,this.selected,i,this.goal)||this.hintMove?.to===i);
+      const projected=this.pending.projected;
+      const target=this.hintMove?.to===i||this.selected!==null&&!!moveFor(projected?.board??this.board,this.selected,i,projected?.rules??this.goal);
       const aim=chosen&&!this.busyTube(i)?-17:0,prev=this.selectionY.get(i)??0;let velocity=this.selectionV.get(i)??0;velocity+=((aim-prev)*520-velocity*28)*dt;let offset=prev+velocity*dt;if(Math.abs(offset-aim)<.04&&Math.abs(velocity)<.2){offset=aim;velocity=0;}this.selectionY.set(i,offset);this.selectionV.set(i,velocity);r.y+=offset;
       r.y+=this.arrival(i,now);
       let ls=this.layers(f?f.before[i]:this.board[i],f?f.ids?.[i]:this.knowledge?.ids[i],now);
       if(f&&i===f.to){const last=lastItem(ls);if(last?.color===f.color)last.amount+=f.amount*transfer;else ls.push({color:f.color,amount:f.amount*transfer});if(t<.73)this.impulses.set(i,.6+f.amount*.15);}
       this.restingTube(r,ls,chosen,target,i,now);
-      if(target||this.coachTube===i){const color=this.light?0x23649b:0xa6e8ff;this.fx.lineStyle(2,color,.8);this.fx.strokeEllipse(r.x,r.y+r.h+10,r.w*1.25,9);if(this.hintMove?.to===i||this.coachTube===i){const y=r.y-12;this.fx.lineStyle(2.5,color,1);this.fx.beginPath();this.fx.moveTo(r.x,y-9);this.fx.lineTo(r.x,y+2);this.fx.moveTo(r.x-4,y-2);this.fx.lineTo(r.x,y+2);this.fx.lineTo(r.x+4,y-2);this.fx.strokePath();}}
+      if(target||this.coachTube===i){
+        const guide=this.hintMove?.to===i||this.coachTube===i;
+        const color=guide?(this.light?0x905400:0xffd55e):(this.light?0x23649b:0xa6e8ff);
+        this.fx.lineStyle(guide?3:2,color,guide?1:.72);
+        this.fx.strokeEllipse(r.x,r.y+r.h+10,r.w*1.25,guide?11:9);
+        if(guide){
+          // A filled pointer stays visible next to pale rims and on small screens.
+          const y=Math.max(14,r.y-14);
+          this.fx.fillStyle(color,1);
+          this.fx.fillRoundedRect(r.x-2.5,y-10,5,12,2);
+          this.fx.fillTriangle(r.x-8,y-2,r.x+8,y-2,r.x,y+6);
+        }
+      }
     }
     if(this.lockedExtra&&poses[this.board.length])this.restingTube({...poses[this.board.length]},[],false,false,this.board.length,now);
     if(f){
@@ -406,7 +422,7 @@ export class WaterScene extends Phaser.Scene {
       }
       if(t>=1){this.flight=undefined;this.land(f.from);this.onComplete();}
     }
-    // A numbered source and destination arrow describe the single next move, not a solver hint.
+    // Gold markers belong to the first pending pair. The next selection is still interactive.
     const pendingSource=this.queuedMove?.from??(this.flight?this.selected:null);
     if(pendingSource!==null){
       for(const [n,index]of [pendingSource,this.queuedMove?.to??null].entries()){

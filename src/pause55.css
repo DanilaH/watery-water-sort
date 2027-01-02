@@ -69,7 +69,11 @@ body .game-pause .pause-actions{gap:8px;margin:0}
 body .game-pause #menu,body .game-pause #restart{background:transparent;min-height:52px;color:#fff}
 body .game-pause #menu::before,body .game-pause #restart::before{display:block}
 body[data-theme=ice] .game-pause #menu,body[data-theme=ice] .game-pause #restart{color:#17386c}
-body .game-pause #star-target{font-size:17px;min-height:48px}
+body .game-pause #star-target{position:relative;font-size:17px;min-height:48px;filter:none;padding:5px 23px 5px 5px}
+body .game-pause #star-target::before{content:none}
+body .game-pause #star-target::after{right:5px;top:50%;transform:translateY(-50%)}
+#pause-stars{display:flex;flex-shrink:0}
+#pause-progress{margin-left:5px;font:550 13px/1.3 Rubik,sans-serif;font-variant-numeric:tabular-nums;color:var(--sheet-ink)}
 body .game-pause .pause-preferences{justify-self:center;min-height:48px;padding:3px 18px;border:0;background:transparent;color:var(--sheet-muted);box-shadow:none}
 @media(max-height:430px){
  body .game-pause .dialog-header{min-height:54px}
@@ -94,3 +98,13 @@ body.with-banner #home{bottom:calc(var(--ad-row) + var(--ad-bottom));padding-bot
 body.with-banner dialog{--dialog-space:calc(100dvh - var(--safe-top) - var(--ad-bottom) - var(--ad-row) - 24px);bottom:calc(var(--ad-bottom) + var(--ad-row) + 12px)}
 body.with-banner dialog::backdrop{bottom:calc(var(--ad-bottom) + var(--ad-row))}
 @media(max-height:430px){body.with-banner{--ad-row:var(--banner-height,50px)}}
+
+/* The usable height can change after the native banner has been measured.
+   Give up illustration space before moving controls out of the first view. */
+@media(orientation:portrait){
+ body #home{top:0;left:0;right:0}
+ body .home-content{position:static;max-height:100%}
+ body .home-hero{width:100%;max-width:300px;height:270px;min-height:48px;flex-shrink:1}
+ body .home-content> :not(.home-hero){flex-shrink:0}
+ body #home-wallet{top:max(16px,var(--safe-top));right:max(16px,var(--safe-right))}
+}

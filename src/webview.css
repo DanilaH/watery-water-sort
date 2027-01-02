@@ -48,6 +48,7 @@
 
 /* Flex gap was added in Chromium 84. Grid gap works on all targeted engines. */
 @supports not (inset:0) {
+ #home{top:0;bottom:0;left:0;right:0}
  nav.boosters,body .dialog-actions,.wallet-button,.home-star-bank,#level-title { gap:0 }
  nav.boosters button + button { margin-left:3vw }
  #notice-help:not([hidden]) { margin-left:8px }

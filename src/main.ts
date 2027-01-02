@@ -5,6 +5,7 @@ import {cloneData, lastItem, newId, replaceChildren} from './compat';
 import {reconcileReceipt} from './core/receipt';
 import {playerDidMove} from './core/session';
 import {AccessibleField,colourNames} from './game/AccessibleField';
+import {fieldGuide,hintGuidance} from './game/fieldGuide';
 import {reflectExploration} from './platform/exploration';
 import {fieldHeight} from './game/geometry';
 import {extraCount,scoreMoves,type Shuffle} from './core/assist';
@@ -32,6 +33,7 @@ import './entry53.css';
 import './pause55.css';
 import './motion56.css';
 import './webview.css';
+import './fieldGuide.css';
 import {mountAmbient} from './game/Ambient';
 import {mountHomeHero} from './game/HomeHero';
 import { Sound } from './audio/sound';
@@ -55,11 +57,11 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const ambient=mountAmbient();
 const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const dialog=$<HTMLDialogElement>('dialog'),content=$('dialog-content'),audio=new Sound(),store=new SaveStore(()=>localStorage);
-const reward=new StarReward($('earned-stars'),[$('star-total'),$('home-star-total')],index=>{audio.collect(index);haptic('collect');});
-const coinReward=new CoinReward($('earned-coins'),$('wallet'),index=>{audio.collect(index);haptic('collect');});
+const reward=new StarReward($('earned-stars'),[$('star-total'),$('home-star-total')]);
+const coinReward=new CoinReward($('earned-coins'),$('wallet'),()=>audio.collect());
 let pendingCoins=0,interstitialBusy=false;
 let pendingNext:{id:string;source:number;key:string;next:number|undefined;ready:boolean}|undefined;
-let pendingStars:{before:number;delta:number;earned:number;total:number}|undefined;
+let pendingStars:{before:number;earned:number;total:number}|undefined;
 const loaded=store.load();let state=settleEconomy(loaded.state),locked=loaded.corrupt||loaded.unavailable||!!loaded.future;
 audio.setEnabled(state.settings.sound);if(state.settings.sound)void audio.load();
 const recoveryText=(result:ReturnType<SaveStore['load']>)=>result.newerBackup?'Загружена более новая резервная копия':result.recovered?'Откат к резервной копии':'';
@@ -67,6 +69,7 @@ let recoveryNotice=recoveryText(loaded);
 let homeHero:Awaited<ReturnType<typeof mountHomeHero>>;
 const homeHeroReady=mountHomeHero().then(hero=>{homeHero=hero;paint();});
 const scene=new WaterScene('water');
+const pending=scene.pending;
 const fieldAccess=new AccessibleField($('board'),i=>scene.onTap(i));
 void reflectExploration($('board'));
 // Downsample on 1× displays; retain native detail on common 2.5–3× phones.
@@ -77,7 +80,7 @@ let previousSize='';
 let entryRequest:string|undefined;
 let mixActive=false,assistFrame=0,assistRequestId=0;
 let assistWorker:Worker|undefined,assistTimer:ReturnType<typeof setTimeout>|undefined;
-let worker:Worker|undefined,requestId=0,searching=false,queued:Move|null=null,lastMove:Move|null=null,kind:'pour'|'undo'='pour',newColor=false,pendingIce:number|null=null,pendingReveal=false;
+let worker:Worker|undefined,requestId=0,searching=false,lastMove:Move|null=null,kind:'pour'|'undo'='pour',newColor=false,pendingIce:number|null=null,pendingReveal=false;
 let searchTimer:number|undefined;
 let cancelRecovery:(()=>void)|undefined;
 let deadRevision:number|null=null;
@@ -112,8 +115,8 @@ function checkPosition(){
 function stuck(){
  const board=attempt(state).board,rules=goalFor(state);
  if(scene.busy||won(board,rules))return '';
- if(!moves(board,rules).length)return 'Нет доступных ходов · можно отменить';
- if(deadRevision===state.revision||checkedPositions.get(stallKey())==='UNSOLVABLE')return 'Решения нет · можно вернуться';
+ if(!moves(board,rules).length)return 'Нет доступных ходов';
+ if(deadRevision===state.revision||checkedPositions.get(stallKey())==='UNSOLVABLE')return 'Так цвета не собрать';
  return '';
 }
 
@@ -127,40 +130,32 @@ let atHome=true,rewardBusy=false,recoveringRewards=false;
 const rewarded=new Rewarded();let pendingReceipt:Receipt|undefined;
 const hasStarted=()=>Object.keys(state.attempts).length>0||state.completed.length>0;
 function haptic(event:Touch='select',heavy=false){touch.enabled=state.settings.haptics!==false;touch.blocked=event==='ui'?[...blockers].some(b=>b!=='home'&&b!=='dialog'):blockers.size>0;touch.play(event,heavy);}
-function updateCoach(){
- const a=attempt(state),index=state.current,rules=goalFor(state);
- scene.coachTube=null;
- if(atHome||blockers.size||scene.busy||scene.hintMove||playerMoves(a)||state.completed.includes(levelFor(state).id))return;
- if(index===0){
-  const board=a.board;
-  scene.coachTube=scene.selected===null?(levels[0].witness[0]?.from??null):moves(board,rules).find(m=>m.from===scene.selected&&board[m.to].length===0)?.to??null;
- }else if(index===campaign.find(i=>goalList(levelGoals(levels[i])).length>0)){
-  // A receiver cannot be picked up. Draw the arrow over a pourable source first.
-  const goal=goalList(rules)[0];
-  const move=goal&&moves(a.board,rules).find(m=>m.to===goal.index&&(scene.selected===null||m.from===scene.selected));
-  if(move)scene.coachTube=scene.selected===null?move.from:move.to;
- }
+function message(note:string|ReturnType<typeof fieldGuide>,important=false){
+ fieldAccess.selection(scene.selected);
+ const text=typeof note==='string'?note:note.text;
+ const value=important?text:recoveryNotice||text;
+ scene.coachTube=typeof note==='string'||atHome||blockers.size||scene.busy||scene.hintMove||value!==text?null:note.arrow??null;
+ if($('status').textContent!==value)$('status').textContent=value;
+ $('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');
 }
-function message(text:string,important=false){fieldAccess.selection(scene.selected);updateCoach();const value=important?text:recoveryNotice||text;$('status').textContent=value;$('objective').hidden=!!value||!goalFor(state)||!$('objective').textContent||document.body.classList.contains('finished');}
-function guidance(){
+function guidance(previous?:number|null){
  if(won(attempt(state).board,goalFor(state)))return '';
- if(queued)return 'Следующий ход выбран · фон — отмена';
+ if(pending.full)return 'Два хода выбраны · фон — отмена';
+ if(pending.count)return scene.selected===null?'Следующий ход выбран · фон — отмена':'Следующий ход: выбери цель';
  const dead=stuck();if(dead)return dead;
- if(scene.hintMove)return 'Перелей в колбу со стрелкой';
- if(scene.selected!==null)return scene.busy?'Следующий ход: выбери цель':state.current<2?'Выбери пустую или с тем же цветом сверху':'';
+ if(scene.hintMove)return hintGuidance(state,scene.hintMove,hintSource==='recovery');
+ if(scene.selected!==null)return scene.busy?'Следующий ход: выбери цель':fieldGuide(state,scene.selected,previous);
  if(stageNumber(state.current)===3&&playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id))return 'Любой ход можно отменить';
  if(state.current===34&&attempt(state).history.length===0&&!state.completed.includes(levels[34].id)&&hasUnknown(knowledgeFor(state)))return 'Открой цвета · отмена их не спрячет';
  if(playerMoves(attempt(state))===0&&!state.completed.includes(levelFor(state).id)){
   const rules=goalFor(state),index=state.current;
-  if(index===campaign.find(i=>goalList(levelGoals(levels[i])).length>0))return 'В большую колбу собирай только её цвет';
   if(index===campaign.find(i=>iceIndex(levelGoals(levels[i]))!==undefined)&&!iceOpen(rules))return 'Собери полный цвет, чтобы растопить лёд';
  }
- if(state.current===0&&attempt(state).history.length===0)return 'Выбери цветную колбу, затем пустую';
- if(state.current<2)return 'Одинаковые верхние слои льются вместе';
- return '';
+ return fieldGuide(state,null);
 }
 function cancelSearch(){clearTimeout(searchTimer);worker?.terminate();worker=undefined;requestId++;searching=false;}
-function clearIntent(){hintSource=undefined;queued=null;scene.queuedMove=null;scene.selected=null;scene.hintMove=null;}
+function clearSelection(){hintSource=undefined;scene.selected=null;scene.hintMove=null;}
+function clearIntent(){pending.clear();clearSelection();}
 function interrupt(){cancelRecovery?.();cancelStall();mixActive=false;cancelAnimationFrame(assistFrame);$('board').classList.remove('mixing48');$('board').querySelectorAll('.shuffle-veil').forEach(e=>e.remove());if(assistWorker&&dialog.open){const h=content.querySelector('h2');if(h)h.textContent='Перемешивание отменено';const p=content.querySelector('.dialog-body p');if(p)p.textContent='Заряд сохранён.';}cancelAssist();pendingReveal=false;pendingIce=null;reward.cancel();coinReward.cancel();$('earned-coins').hidden=true;pendingCoins=0;pendingStars=undefined;scene.resetEffects();clearIntent();cancelSearch();audio.stop();scene.setBoard(attempt(state).board);}
 let rendered=false;
 function syncLoop(){document.body.dataset.gamePaused=String(blockers.size>0);if(!rendered)return;if(blockers.size)game.loop.sleep();else game.loop.wake();}
@@ -212,7 +207,8 @@ function paint(){
  // Colour is carried by the receiver's liquid. Only the first ice encounter needs text.
  $('objective').textContent=iceIndex(objective)!==undefined&&!iceOpen(objective)&&state.current===levels.findIndex(l=>l.ice!==undefined)&&!state.completed.includes(levelFor(state).id)?'Собери цвет — лёд расколется':'';
  $('objective').hidden=finished||!$('objective').textContent||!!$('status').textContent;
- $('star-target').hidden=false;($('star-target') as HTMLButtonElement).disabled=scene.busy;renderPotentialStars($('star-target'),stars(activeKey(state),scoreMoves(a)));
+ $('star-target').hidden=false;($('star-target') as HTMLButtonElement).disabled=scene.busy;
+ renderPotentialStars($('pause-stars'),stars(activeKey(state),scoreMoves(a)));
  $('earned-stars').hidden=!finished;const earned=stars(activeKey(state),scoreMoves(a));if(!finished||!$('earned-stars').classList.contains('revealing-stars'))renderResultStars($('earned-stars'),earned);$('earned-stars').setAttribute('aria-label',`${earned} из 3 звёзд`);
  const extra=$('extra-tube');extra.hidden=levelFor(state).colors<=2;(extra as HTMLButtonElement).disabled=mixActive||scene.arranging||scene.busy||rewardBusy||!offerExtra(state)||finished;
  extra.title=extraCount(a)>=3?'Все 3 колбы уже добавлены':state.wallet!.tubes?'Добавить колбу':`Купить 3 колбы за ${ECONOMY.packPrice} монет`;
@@ -228,6 +224,7 @@ function paint(){
   }
  }
  $('rescue').hidden=!dead;$('notice-help').hidden=!dead;
+ if(dead)$('notice-help').textContent=playerMoves(a)>0?'Помощь бесплатно':'Что делать?';
  $('notice').classList.toggle('is-stuck',dead);
  $('hint').classList.toggle('rescue-highlight',dead);
  $('continue').textContent=continuation(state)===undefined?'К уровням →':'Дальше →';
@@ -321,48 +318,66 @@ function switchLevel(index:number,reason='select'){
  return true;
 }
 function restart(){pendingNext=undefined;const n=seededRestart(state);if(commit(n)){track('level_restart');measureActive();activeMs=0;interrupt();hintRoute.clear();activateGame('restart');message(guidance());}}
-function drainQueue(){if(!queued)return;const q=queued;clearIntent();const m=moveFor(attempt(state).board,q.from,q.to,goalFor(state));if(m)accept(m,true);}
+function drainQueue(){
+ if(!pending.count)return;
+ const m=pending.take(attempt(state).board,goalFor(state));
+ if(!m){clearIntent();message('Поле изменилось. Выбери ход заново');return;}
+ accept(m,true);
+}
 function accept(m:Move,acknowledged=false){
  if(locked||blockers.size)return;
  cancelSearch();const before=attempt(state).board,beforeStars=totalStars(state),beforeRules=goalFor(state),beforeKnowledge=knowledgeFor(state);const first=!state.completed.includes(levelFor(state).id),next=moved(state,m);
  if(won(attempt(next).board,goalFor(next))&&!next.completed.includes(levels[next.current].id))next.completed.push(levels[next.current].id);
  const beforeCoins=state.wallet!.coins;
  const followed=scene.hintMove?.from===m.from&&scene.hintMove.to===m.to;
- const firstMove=!playerDidMove(attempt(state));if(!commit(next))return;
+ const firstMove=!playerDidMove(attempt(state)),firstColor=!!attempt(next).madeColor&&!attempt(state).madeColor;
+ if(!commit(next)){clearIntent();fieldAccess.selection(null);return;}
  analytics.boot('move');
  if(followed){hintRevision=state.revision;track('hint_applied',{reason:hintSource});}
  if(resumedAwaitingMove&&!firstMove)track('attempt_resume_move',{reason:followed?'hint':'manual'});
  resumedAwaitingMove=false;
  fieldAccess.announce(`Ход ${playerMoves(attempt(state))}: из колбы ${m.from+1} в колбу ${m.to+1}.${won(attempt(state).board,goalFor(state))?' Уровень пройден.':''}`);
  if(firstMove)track('attempt_first_move',{reason:followed?'hint':'manual'});
+ if(firstColor)track('attempt_first_color',{reason:followed?'hint':'manual'});
  pendingCoins=state.wallet!.coins-beforeCoins;if(pendingCoins)track('coins_earned',{reason:'stars',amount:pendingCoins,balance:state.wallet!.coins});
  if(won(attempt(state).board,goalFor(state))){track('level_complete',{first,stars:stars(activeKey(state),scoreMoves(attempt(state)))});if(first&&state.current===1&&state.completed.includes(levels[0].id))track('tutorial_complete');}
- hintRoute.accepted(before,m,beforeRules);checkPosition();clearIntent();lastMove=m;kind='pour';pendingReveal=(knowledgeFor(next)?.known.length??0)>(beforeKnowledge?.known.length??0);pendingIce=!iceOpen(beforeRules)&&iceOpen(goalFor(next))?iceIndex(goalFor(next))!:null;scene.iceHeld=pendingIce;newColor=!sealedTube(before,m.from,goalFor(state))&&sealedTube(attempt(next).board,m.to,goalFor(state));
- if(won(attempt(next).board,goalFor(next)))pendingStars={before:beforeStars,total:totalStars(next),delta:totalStars(next)-beforeStars,earned:stars(activeKey(next),scoreMoves(attempt(next)))};
- if(!acknowledged){audio.accept();haptic('accept');}scene.setBoard(attempt(state).board);scene.animate(before,m,state.settings.fast,beforeKnowledge);paint();message('');
+ hintRoute.accepted(before,m,beforeRules);checkPosition();
+ // A third selection may already have arrived while the first pour was in flight.
+ if(!acknowledged)clearIntent();
+ lastMove=m;kind='pour';pendingReveal=(knowledgeFor(next)?.known.length??0)>(beforeKnowledge?.known.length??0);pendingIce=!iceOpen(beforeRules)&&iceOpen(goalFor(next))?iceIndex(goalFor(next))!:null;scene.iceHeld=pendingIce;newColor=!sealedTube(before,m.from,goalFor(state))&&sealedTube(attempt(next).board,m.to,goalFor(state));
+ if(won(attempt(next).board,goalFor(next)))pendingStars={before:beforeStars,total:totalStars(next),earned:stars(activeKey(next),scoreMoves(attempt(next)))};
+ if(!acknowledged){audio.accept();haptic('accept');}scene.setBoard(attempt(state).board);scene.animate(before,m,state.settings.fast,beforeKnowledge);paint();message(pending.count||scene.selected!==null?guidance():'');
 }
 scene.onTap=(i)=>{
  if(locked||blockers.size||mixActive||scene.arranging||won(attempt(state).board,goalFor(state)))return;
  if(i!==null){analytics.boot('tap');recoveryNotice='';}
  if(searching){cancelSearch();paint();checkPosition();}audio.prime();
- if(i===null){if(scene.selected!==null)haptic();clearIntent();message(guidance());return;}
- const board=attempt(state).board;if(i>=board.length)return;
+ if(i===null){if(scene.selected!==null||pending.count)haptic();clearIntent();message(guidance());return;}
+ const current={board:attempt(state).board,rules:goalFor(state)};
+ const {board,rules}=pending.projected??current;
+ if(i>=board.length)return;
+ // No speculative input beyond victory, a full queue or a concealed reveal.
+ // A tap here must never cancel the already acknowledged pair.
+ if(pending.count&&(pending.full||won(board,rules)||hasUnknown(knowledgeFor(state)))){
+  message(guidance());return;
+ }
  if(scene.frozen(i)){scene.reject(i);audio.reject();haptic('land');message(scene.iceHeld===i?'Сейчас лёд расколется':'Собери цвет — лёд расколется');return;}
- // One future intention, based on the already committed board. Busy cells are valid inputs.
- if(queued)clearIntent();
- if(scene.selected===i){clearIntent();audio.tap();haptic();message(guidance());return;}
- if(scene.selected!==null){const m=moveFor(board,scene.selected,i,goalFor(state));
+ if(scene.selected===i){clearSelection();audio.tap();haptic();message(guidance());return;}
+ if(scene.selected!==null){
+  const m=moveFor(board,scene.selected,i,rules);
   if(m){
-   if(scene.busy){queued=m;scene.queuedMove=m;scene.hintMove=null;audio.accept();haptic('accept');message(guidance());}
-   else accept(m);
+   if(!scene.busy){accept(m);return;}
+   if(pending.enqueue(current,m)){
+    clearSelection();audio.accept();haptic('accept');message(guidance());
+   }
    return;
   }
  }
- scene.hintMove=null;scene.queuedMove=null;
- if(goalAt(goalFor(state),i)){scene.reject(i);audio.reject();haptic('ui');message('Цель принимает только свой цвет. Выбери обычную колбу.');return;}
+ scene.hintMove=null;
+ if(goalAt(rules,i)){scene.reject(i);audio.reject();haptic('ui');message(scene.selected===null?'Большая колба принимает свой цвет. Выбери обычную':'Сюда можно лить только свой цвет');return;}
  if(board[i].length){const key=activeKey(state),id=String(attempt(state).startedAtRevision??'legacy');
   if(!playerDidMove(attempt(state))){try{const mark='water-select:'+key;if(localStorage.getItem(mark)!==id){localStorage.setItem(mark,id);track('attempt_first_select');}}catch{/* Optional measurement. */}}
-  scene.selected=i;audio.tap();haptic();message(guidance());}
+  const previous=scene.selected;scene.selected=i;audio.tap();haptic();message(guidance(previous));}
  else{scene.selected=null;scene.reject(i);audio.reject();haptic('ui');message('Сначала выбери цветную колбу');}
 };
 scene.onPour=(remainingMs,fill,endFill)=>{if(lastMove&&kind==='pour')audio.pour(remainingMs,lastMove.amount,fill,endFill,isMini(goalFor(state),lastMove.from));};
@@ -375,8 +390,12 @@ scene.onReceive=()=>{
  if(!won(attempt(state).board,goalFor(state)))audio.finish(false);else audio.fill();
 };
 scene.onSeal=()=>{if(!blockers.size&&!won(attempt(state).board,goalFor(state)))audio.seal();};
-scene.onPhase=(phase,heavy)=>haptic(phase===0&&pendingIce!==null?'ice':phase===0?'color':phase===1?'colorRise':'colorSeal',heavy);
-scene.onFinale=(order,heavy)=>{audio.seal();haptic(order===0?'victory':order===1?'victoryRise':'victoryPeak',heavy);};
+scene.onPhase=(phase,heavy)=>{
+ // The last fill and first cork are the two tactile beats for the entire win.
+ if(phase!==0&&won(attempt(state).board,goalFor(state)))return;
+ haptic(phase===0&&pendingIce!==null?'ice':phase===0?'color':phase===1?'colorRise':'colorSeal',heavy);
+};
+scene.onFinale=(order,heavy)=>{audio.seal();if(order===0)haptic('victory',heavy);};
 scene.onComplete=()=>{
  const board=attempt(state).board;
  if(kind==='undo'){audio.land();paint();message(guidance());drainQueue();return;}
@@ -551,14 +570,10 @@ function deliverReceipts(receipts:Receipt[]){
  paint();
  // Keep an already open offer honest when a late earned callback arrives.
  // Do not reopen a dialog after the player has returned to the board.
- const offer=content.querySelector<HTMLElement>('.coin-offer');
+ const offer=content.querySelector('.coin-offer, .coin-result');
  const gained=state.wallet!.coins-before.wallet!.coins;
  if(offer&&dialog.open&&!rewardBusy&&gained>0){
-  const totals=offer.querySelectorAll('.coin-offer-totals strong');
-  totals[0].textContent=String(state.wallet!.coins);
-  totals[1].textContent=String(state.wallet!.coins+ECONOMY.adCoins);
-  const note=offer.parentElement!.querySelector('p')??document.createElement('p');
-  note.textContent=`+${gained} монет начислено.`;offer.after(note);
+  coinShop(`+${gained} монет начислено.`);
  }
 }
 async function recoverRewards(){
@@ -608,7 +623,7 @@ function help(){
   buttons.push({label:stock?`${ui.action} · осталось ${stock}`:`${ui.pack} · ${ECONOMY.packPrice} монет`,action:kind==='shuffle'?askShuffle:askExtra});
  }
  buttons.push({label:'Заново',action:askRestart,primary:!canUndo});
- const body=modal('Решения нет',canUndo?'Проверяю, сколько ходов нужно отменить.':'Попробуй другую раскладку или начни заново.',buttons);
+ const body=modal('Помощь в тупике',canUndo?'Проверяю, сколько ходов нужно отменить.':'Попробуй другую раскладку или начни заново.',buttons);
  dialog.classList.add('rescue-dialog');message(guidance());
  if(!canUndo)return;
  const primary=content.querySelector<HTMLButtonElement>('.dialog-actions .primary')!,text=body.querySelector('p')!;
@@ -626,7 +641,8 @@ function help(){
   cancel();
   if(!dialog.open||!body.isConnected)return;
   if(revision!==state.revision){track('recovery_result',{status:'STALE'});return;}
-  if(!result||!Number.isSafeInteger(result.steps)||result.steps<1||!Array.isArray(result.path)||!result.path.length){
+  // Verify the complete path before promising a free return. The tap checks it again.
+  if(!result||!applyRecovery(state,result)){
    track('recovery_result',{status});return;
   }
   plan=result;
@@ -646,7 +662,7 @@ function help(){
 }
 $('rescue').onclick=$('notice-help').onclick=help;
 function menu(){
- const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',primary:true,action:close}]);
+ const body=modal('Уровни',`Пройдено ${state.completed.length} из ${levels.length}`,[{label:atHome?'В главное меню':'Продолжить игру',action:close}]);
  const grid=document.createElement('div');grid.className='levels';
  campaign.forEach(i=>{const l=levels[i],b=document.createElement('button'),done=state.completed.includes(l.id),available=levelAvailable(state,i);b.dataset.level=l.id;
   b.disabled=!available;b.classList.add('gel-button');if(i===state.current)b.classList.add('gel-primary');b.textContent=String(stageNumber(i));b.classList.toggle('completed',done);if(i===state.current)b.setAttribute('aria-current','step');
@@ -669,6 +685,12 @@ function settings(){
  const body=modal('Пауза','',[]);dialog.classList.add('compact-pause','game-pause');
  const stage=document.createElement('div');stage.className='pause-stage';stage.textContent=`Уровень ${stageNumber(state.current)}`;body.append(stage);
  const resume=document.createElement('button');resume.className='gel-button gel-primary pause-resume';resume.textContent='Продолжить';resume.onclick=close;body.append(resume);
+ const a=attempt(state),key=activeKey(state),rating=stars(key,scoreMoves(a)),t=targets(key);
+ const limit=(rating===3?t.three:t.two)-(a.setup??0);
+ const goal=rating===1?'Пройти уровень':`До ${limit} ходов`;
+ const progress=`${goal} · сделано ${playerMoves(a)}`;
+ $('pause-progress').textContent=progress;
+ $('star-target').setAttribute('aria-label',`Условия звёзд · ${rating} из 3 · ${progress}`);
  const actions=document.createElement('div');actions.className='pause-actions';
  for(const id of ['restart','menu','star-target','rescue'])actions.append($(id));body.append(actions);
  const options=document.createElement('button');options.className='pause-preferences';options.textContent='Настройки';options.onclick=preferences;body.append(options);
@@ -823,9 +845,23 @@ function offerPack(kind:Boost,afterAd=false){
  exchange.append(cost,arrow,reward);body.append(exchange);enterPanel(origin,310,true);
 }
 function coinShop(notice='',kind?:Boost){
- const body=modal('Монеты',notice,[{label:`Получить ${ECONOMY.adCoins} монет · реклама`,primary:true,action:()=>{void watchForCoins(kind);}}]);
  const current=state.wallet!.coins;
- if(!notice)track('coins_offer',{reason:kind??'wallet',balance:current,amount:ECONOMY.adCoins});
+ // Once an attempt ends, show only the confirmed balance. A pending receipt
+ // gets a save-only retry, even when the wallet was closed and reopened.
+ if(notice||pendingReceipt){
+  const retry=pendingReceipt;
+  const body=modal('Монеты',retry?'Награда ожидает сохранения. Повторный просмотр не нужен.':notice,[
+   {label:retry?'Сохранить награду':'Готово',primary:true,action:()=>{
+    if(retry&&pendingReceipt===retry)void watchForCoins(kind);else close();
+   }}
+  ]);
+  const balance=document.createElement('div');balance.className='coin-result shop-balance';
+  const amount=document.createElement('strong');amount.textContent=String(current);
+  const coin=document.createElement('i');coin.className='coin-icon';coin.setAttribute('aria-hidden','true');
+  balance.append('Баланс',coin,amount);body.append(balance);return;
+ }
+ const body=modal('Монеты','',[{label:`Получить ${ECONOMY.adCoins} монет · реклама`,primary:true,action:()=>{void watchForCoins(kind);}}]);
+ track('coins_offer',{reason:kind??'wallet',balance:current,amount:ECONOMY.adCoins});
  const summary=document.createElement('div');summary.className='coin-offer';
  const row=(name:string,value:number,className:string)=>{const el=document.createElement('div');el.className=className;const label=document.createElement('small');label.textContent=name;const number=document.createElement('strong');number.textContent=String(value);el.append(label,number);return el;};
  const gain=row('За просмотр рекламы',ECONOMY.adCoins,'coin-offer-gain');gain.querySelector('strong')!.textContent=`+${ECONOMY.adCoins}`;

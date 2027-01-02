@@ -1,0 +1,117 @@
+import {test,expect,type Page} from '@playwright/test';
+import {campaign} from '../../src/core/campaign';
+import {enterLevel,fresh} from '../../src/core/session';
+import {startGame} from './navigation';
+
+test.use({viewport:{width:320,height:480},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+async function open(page:Page,stage:number){
+ const s=enterLevel(fresh(),campaign[stage-1]);
+ s.settings.fast=true;s.settings.sound=false;
+ Object.assign(s.wallet!,{coins:0,hints:0,tubes:0,shuffles:0});
+ await page.addInitScript(s=>localStorage.setItem('water-sort-v1',JSON.stringify(s)),s);
+ await startGame(page);
+ await expect(page.locator('#hint')).toBeEnabled();
+ await expect(page.locator('#level-title')).toHaveText('Уровень '+stage);
+}
+const tube=(page:Page,n:number)=>page.locator('.accessible-field button').nth(n-1);
+async function tap(page:Page,...numbers:number[]){
+ for(const n of numbers){
+  const box=(await tube(page,n).boundingBox())!;
+  await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+ }
+ await expect(page.locator('#hint')).toBeEnabled();
+}
+async function visible(page:Page,name:string){
+ const notice=page.locator('#notice');
+ await expect(notice).toBeVisible();
+ const bounds=(await notice.boundingBox())!;
+ expect(bounds.x).toBeGreaterThanOrEqual(0);
+ expect(bounds.x+bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width+1);
+ expect(bounds.y+bounds.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+ const hint=(await page.locator('#hint').boundingBox())!;
+ // Actions sit under the board in portrait, beside it on a short screen.
+ expect(bounds.y+bounds.height<=hint.y||bounds.x+bounds.width<=hint.x).toBe(true);
+ if(process.env.QA_SCREENSHOT_DIR)await page.screenshot({path:process.env.QA_SCREENSHOT_DIR+'/'+name+'.png'});
+}
+const saved=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
+
+test('first taps explain the full receiver and guide a real pour to the first seal',async({page})=>{
+ await open(page,1);
+ const status=page.locator('#status');
+ await expect(status).toContainText('Нажми на цветную');
+ await visible(page,'first');
+ await tap(page,2);await expect(status).toContainText('пустую');
+ await tap(page,3);await expect(status).toContainText('Собери жёлтый');
+ await visible(page,'first-join');
+ await tap(page,2);await expect(status).toContainText('полную колбу');
+ await tap(page,1);
+ await expect(status).toContainText('Перелей из неё');
+ await expect(tube(page,1)).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('#moves')).toHaveText('Ходов: 1');
+ await visible(page,'first-full');
+ await tap(page,2);
+ await expect(status).toHaveText('Собери оставшийся цвет');
+ await expect(page.locator('#moves')).toHaveText('Ходов: 2');
+});
+
+test('a selectable source without any target announces the reason',async({page})=>{
+ await open(page,8);
+ await tap(page,3);
+ await expect(page.locator('#status')).toContainText('некуда перелить');
+ await visible(page,'no-target');
+ await tap(page,5);await expect(page.locator('#status')).toBeEmpty();
+ await tap(page,2);await expect(page.locator('#moves')).toHaveText('Ходов: 1');
+});
+
+test('stage nine offers free help and explains the restored position on both branches',async({page})=>{
+ await open(page,9);
+ const help=page.locator('#notice-help'),status=page.locator('#status');
+ const recovery=async(reason:string)=>{
+  await expect(status).toHaveText('Так цвета не собрать');
+  await expect(help).toHaveAccessibleName('Помощь бесплатно');
+  await visible(page,'stuck');
+  const before=await saved(page);
+  await help.tap();
+  const confirm=page.getByRole('button',{name:'Вернуться бесплатно'});
+  await expect(confirm).toBeVisible();
+  expect(await saved(page)).toEqual(before);
+  await confirm.tap();
+  await expect(status).toContainText(reason);
+  await expect(help).toBeHidden();
+  expect((await saved(page)).wallet).toMatchObject({coins:0,hints:0,tubes:0,shuffles:0});
+ };
+ await tap(page,1,5);await recovery('освободить два места');
+ await visible(page,'nine-empty');
+ await tap(page,5);await tap(page,3,2);
+ await recovery('открыть голубой слой');
+ await visible(page,'nine-open');
+ await expect(tube(page,1)).toHaveAttribute('aria-pressed','true');
+ await tap(page,2);await expect(page.locator('#moves')).toHaveText('Ходов: 2');
+});
+
+test('invalid worker proof cannot show the automatic return offer',async({page})=>{
+ await page.route(url=>url.pathname.endsWith('/recovery.worker.ts')&&url.searchParams.has('worker_file'),route=>
+  route.fulfill({contentType:'application/javascript',body:`self.onmessage=({data})=>self.postMessage({
+   revision:data.revision,key:'water-003@2',source:JSON.stringify(Object.values(data.attempts)[0]),
+   steps:1,path:[{from:2,to:3,amount:1,color:1}]
+  });`}));
+ await open(page,3);
+ await tap(page,2,4);
+ const before=await saved(page);
+ await page.locator('#notice-help').tap();
+ await expect(page.locator('dialog .primary')).toHaveText('Отменить ход');
+ await expect(page.locator('dialog')).not.toContainText('Вернуться бесплатно');
+ expect(await saved(page)).toEqual(before);
+ await page.locator('dialog .primary').tap();
+ await expect(page.locator('#moves')).toHaveText('Ходов: 0');
+});
+
+test('the first small tube explains capacity and the empty finish on a short screen',async({page})=>{
+ await page.setViewportSize({width:568,height:320});
+ await open(page,6);
+ await expect(page.locator('#status')).toContainText('два слоя');
+ await visible(page,'mini-start');
+ await tap(page,4,1);
+ await expect(page.locator('#status')).toContainText('оставь маленькую колбу пустой');
+ await visible(page,'mini-buffer');
+});

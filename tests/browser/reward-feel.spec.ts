@@ -9,9 +9,27 @@ async function prepare(page:Page,reduced=false){
  await page.addInitScript(s=>{if(!sessionStorage.reward16){localStorage.setItem('water-sort-v1',JSON.stringify(s));sessionStorage.reward16='1';}},s);
  await page.goto('/');await page.locator('#home-play').click();await page.waitForTimeout(300);
  await page.evaluate(async()=>{
-  (window as any).arrivals=[];
+  const w=window as any;
+  w.arrivals=[];w.impacts=[];w.flights=[];w.coinOffsets=[];w.starPops=0;
   const path='/src/audio/sound.ts',m=await import(path),fn=m.Sound.prototype.collect;
-  m.Sound.prototype.collect=function(i:number){(window as any).arrivals.push(i);return fn.call(this,i);};
+  m.Sound.prototype.collect=function(){w.arrivals.push(performance.now());return fn.call(this);};
+  const hapticPath='/src/platform/haptics.ts',h=await import(hapticPath),play=h.TouchFeedback.prototype.play;
+  h.TouchFeedback.prototype.play=function(...args:any[]){w.impacts.push(args[0]);return play.apply(this,args);};
+  new MutationObserver(events=>{
+   for(const event of events)for(const node of event.addedNodes){
+    if(node instanceof Element&&node.matches('.star-flight,.coin-flight'))w.flights.push(node.classList[0]);
+   }
+  }).observe(document.body,{childList:true,subtree:true});
+  const animateElement=Element.prototype.animate;
+  Element.prototype.animate=function(...args){
+   const effect=animateElement.apply(this,args);
+   if(this.matches('.result-star'))w.starPops++;
+   if(this.matches('.coin-flight'))effect.addEventListener('finish',()=>{
+    const a=this.getBoundingClientRect(),b=document.querySelector('#wallet .coin-icon')!.getBoundingClientRect();
+    w.coinOffsets.push(Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2));
+   });
+   return effect;
+  };
   const scenePath='/src/game/WaterScene.ts',v=await import(scenePath),animate=v.WaterScene.prototype.animate;
   v.WaterScene.prototype.animate=function(...args:any[]){(window as any).waterScene=this;return animate.apply(this,args);};
  });
@@ -25,8 +43,7 @@ test('saved best result precedes cosmetic collection; replay and reload cannot f
  await prepare(page);await finish(page);
  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
  expect(totalStars(saved)).toBe(3);expect(saved.best[levelKey(0)].history).toHaveLength(3);expect(saved.wallet.coins).toBe(30);
- // Three stars and three decorative coins use the shared collection sound.
- await expect.poll(()=>page.evaluate(()=>(window as any).arrivals.length)).toBe(6);
+ await expect.poll(()=>page.evaluate(()=>(window as any).arrivals.length)).toBe(1);
  await expect(page.locator('#star-total')).toHaveText('3');
  await page.reload();await page.locator('#home-play').click();await expect(page.locator('#earned-stars')).toHaveText('★★★');
  await page.waitForTimeout(1900);await expect(page.locator('.star-flight')).toHaveCount(0);
@@ -36,10 +53,28 @@ test('saved best result precedes cosmetic collection; replay and reload cannot f
  await expect(page.locator('#continue')).toBeVisible();await page.waitForTimeout(1800);
  await expect(page.locator('.star-flight')).toHaveCount(0);await expect(page.locator('#star-total')).toHaveText('3');
 });
+test('stars stay in place and only coins travel to the visible wallet with two final impacts',async({page})=>{
+ await page.setViewportSize({width:360,height:720});
+ await prepare(page);await finish(page);
+ await expect.poll(()=>page.evaluate(()=>(window as any).coinOffsets.length)).toBe(3);
+ // Include the old delayed flight window, even if all coins have already arrived.
+ await page.waitForTimeout(1100);
+ const log=await page.evaluate(()=>{
+  const w=window as any;
+  return {flights:w.flights,offsets:w.coinOffsets,pops:w.starPops,impacts:w.impacts.slice(w.impacts.lastIndexOf('accept')+1),sounds:w.arrivals.length};
+ });
+ expect(log.flights).toEqual(['coin-flight','coin-flight','coin-flight']);
+ expect(Math.max(...log.offsets)).toBeLessThan(1);
+ expect(log.pops).toBe(3);expect(log.impacts).toEqual(['color','victory']);expect(log.sounds).toBe(1);
+ await expect(page.locator('#earned-stars .lit')).toHaveCount(3);
+ await expect(page.locator('#home-star-total')).toHaveText('3');
+ await expect(page.locator('#coins')).toHaveText('30');
+ await expect(page.locator('.coin-flight')).toHaveCount(0);
+});
 test('next cancels future reward arrivals and fountains without losing saved stars',async({page})=>{
  await prepare(page);
  // Snapshot at the actual click, before cancellation; remote click delivery can take
- // long enough for a legitimate star arrival to happen before the user event.
+ // long enough for the coins to arrive before the user event.
  await page.evaluate(()=>document.getElementById('continue')!.addEventListener('click',()=>{(window as any).arrivalsAtNext=[...(window as any).arrivals];},{capture:true,once:true}));
  await finish(page);await page.locator('#continue').click();
  await expect(page.locator('#level-title')).toHaveText('Уровень 2');await page.waitForTimeout(2000);
@@ -72,7 +107,9 @@ test('background cancels future collection ticks, resume shows persisted total',
 });
 test('reduced motion still collects exact progress with no stranded reward objects',async({page})=>{
  await prepare(page,true);await finish(page);
- await expect.poll(()=>page.evaluate(()=>(window as any).arrivals.length)).toBe(3);
+ await expect(page.locator('#earned-stars .lit')).toHaveCount(3);
+ await expect.poll(()=>page.evaluate(()=>(window as any).arrivals.length)).toBe(1);
+ expect(await page.evaluate(()=>[(window as any).flights,(window as any).starPops])).toEqual([[],0]);
  await expect(page.locator('#star-total')).toHaveText('3');await expect(page.locator('.star-flight')).toHaveCount(0);
  expect(await page.evaluate(()=>(window as any).waterScene.reduced)).toBe(true);
 });

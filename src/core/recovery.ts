@@ -28,6 +28,7 @@ export function applyRecovery(s: Save, plan: RecoveryPlan): Save | null {
   if(a.setup!==undefined)result.setup=a.setup;
   result.startedAtRevision=a.startedAtRevision;
   result.madeMove=a.madeMove??playerDidMove(a);
+  if(a.madeColor)result.madeColor=true;
   // Undo must not hide a colour the player has already discovered.
   if(a.known)result.known=[...new Set([...a.known,...(result.known??[])])].sort((a,b)=>a-b);
   const next=cloneData(s);
