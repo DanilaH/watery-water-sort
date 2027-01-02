@@ -35,6 +35,29 @@ async function visible(page:Page,name:string){
 }
 const saved=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('water-sort-v1')!));
 
+for(const [stage,wrong,source] of [[1,3,2],[4,1,4]])test('a mistaken opening tap keeps the source arrow on stage '+stage,async({page})=>{
+ await open(page,stage);
+ await page.evaluate(async()=>{
+  const path='/src/game/WaterScene.ts',proto=(await import(path)).WaterScene.prototype,reject=proto.reject;
+  proto.reject=function(i:number){(window as any).guideScene=this;return reject.call(this,i);};
+ });
+ await tap(page,wrong);
+ await expect(page.locator('#status')).toContainText(stage===1?'Сначала выбери':'Выбери обычную');
+ expect(await page.evaluate(()=>(window as any).guideScene.coachTube)).toBe(source-1);
+ await expect(page.locator('#moves')).toHaveText('Ходов: 0');
+});
+
+test('a rotated screen or changed motion preference clears both selection and instruction',async({page})=>{
+ await open(page,1);
+ for(const change of [()=>page.setViewportSize({width:568,height:320}),()=>page.emulateMedia({reducedMotion:'no-preference'})]){
+  await tap(page,2);
+  await expect(page.locator('#status')).toHaveText('Теперь нажми на пустую колбу');
+  await change();
+  await expect(tube(page,2)).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#status')).toContainText('Нажми на цветную');
+ }
+});
+
 test('first taps explain the full receiver and guide a real pour to the first seal',async({page})=>{
  await open(page,1);
  const status=page.locator('#status');

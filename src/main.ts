@@ -374,11 +374,11 @@ scene.onTap=(i)=>{
   }
  }
  scene.hintMove=null;
- if(goalAt(rules,i)){scene.reject(i);audio.reject();haptic('ui');message(scene.selected===null?'Большая колба принимает свой цвет. Выбери обычную':'Сюда можно лить только свой цвет');return;}
+ if(goalAt(rules,i)){scene.reject(i);audio.reject();haptic('ui');message({...fieldGuide(state,scene.selected),text:scene.selected===null?'Большая колба принимает свой цвет. Выбери обычную':'Сюда можно лить только свой цвет'});return;}
  if(board[i].length){const key=activeKey(state),id=String(attempt(state).startedAtRevision??'legacy');
   if(!playerDidMove(attempt(state))){try{const mark='water-select:'+key;if(localStorage.getItem(mark)!==id){localStorage.setItem(mark,id);track('attempt_first_select');}}catch{/* Optional measurement. */}}
   const previous=scene.selected;scene.selected=i;audio.tap();haptic();message(guidance(previous));}
- else{scene.selected=null;scene.reject(i);audio.reject();haptic('ui');message('Сначала выбери цветную колбу');}
+ else{scene.selected=null;scene.reject(i);audio.reject();haptic('ui');message({...fieldGuide(state,null),text:'Сначала выбери цветную колбу'});}
 };
 scene.onPour=(remainingMs,fill,endFill)=>{if(lastMove&&kind==='pour')audio.pour(remainingMs,lastMove.amount,fill,endFill,isMini(goalFor(state),lastMove.from));};
 scene.onReceive=()=>{
@@ -717,7 +717,13 @@ function preferences(){
  });
 }
 $('settings').onclick=settings;
-reduced.addEventListener('change',()=>{fieldTransition?.cancel();interrupt();paint();});
+function resetFieldView(){
+ // An interrupted selection or pour no longer matches the previous instruction.
+ const interrupted=scene.selected!==null||scene.busy||pending.count>0||searching;
+ interrupt();paint();
+ if(interrupted&&!atHome&&!blockers.size&&!locked)message(guidance());
+}
+reduced.addEventListener('change',()=>{fieldTransition?.cancel();resetFieldView();});
 document.addEventListener('click',event=>{
  const button=event.target instanceof Element?event.target.closest('button'):null;
  if(!button||button.disabled)return;
@@ -744,7 +750,7 @@ function syncField(){if(!game)return;const width=$('board').clientWidth,visible=
  $('board').style.setProperty('--field-height',height+'px');$('board').classList.toggle('scroll-field',height>visible+1);if(key===previousSize)return;previousSize=key;
  scene.setViewport(width,height,density);game.scale.resize(Math.round(width*density),Math.round(height*density));
 }
-let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;interrupt();}paint();});observer.observe($('board'));
+let previousWindow=`${innerWidth}x${innerHeight}`;const observer=new ResizeObserver(()=>{const size=`${innerWidth}x${innerHeight}`;if(size!==previousWindow){previousWindow=size;resetFieldView();}else paint();});observer.observe($('board'));
 function onNativeActivity(isActive:boolean){if(isActive&&pendingNext&&blockers.has('native'))track('next_foreground',{transition_id:pendingNext.id});block('native',!isActive);if(isActive){message(guidance());ads.prepare();void recoverRewards();}}
 if(Capacitor.isNativePlatform()){
  void App.addListener('resume',()=>touch.refresh());
